@@ -399,6 +399,18 @@ for (const f of [path.join(ROOT, 'static', 'chunks'), path.join(ROOT, 'server', 
 }
 
 let current = fs.readFileSync(PAGE, 'utf8');
+
+// Already split: stop here. Later patch scripts edit these pages (and page.base.js), so rebuilding them from the base
+// would undo that work, or fail on text that has since changed. Set GPC_RESPLIT=1 to rebuild on purpose.
+const isSplit = current.includes(OVERVIEW_MARK) && VARIANTS.every((v) => {
+  const f = path.join(APP, v.slug, 'page.js');
+  return fs.existsSync(f) && fs.readFileSync(f, 'utf8').includes('gpc-intl-hero-form');
+});
+if (isSplit && !process.env.GPC_RESPLIT) {
+  console.log(changed.length ? 'patched: ' + changed.join(', ') : 'international split already applied');
+  process.exit(0);
+}
+
 if (!current.includes(OVERVIEW_MARK)) fs.writeFileSync(BASE, current); // fresh combined page: remember it
 const base = prep(fs.readFileSync(BASE, 'utf8'));
 
