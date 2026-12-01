@@ -172,8 +172,13 @@ function snippets(s) {
   return { head: headHtml, bodyEnd: bodyHtml };
 }
 
+// the site's own scripts, added to every page (independent of the tracking switch)
+const SITE_SCRIPTS = '<script defer src="/gpc-top.js?v=1"></script>';
+
 function inject(html) {
-  const { head, bodyEnd } = snippets(load().settings);
+  const parts = snippets(load().settings);
+  const head = parts.head;
+  const bodyEnd = SITE_SCRIPTS + parts.bodyEnd;
   if (head) {
     const m = /<head(\s[^>]*)?>/i.exec(html);
     if (m) html = html.slice(0, m.index + m[0].length) + head + html.slice(m.index + m[0].length);

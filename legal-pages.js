@@ -55,6 +55,7 @@ a{color:var(--teal)}footer{background:var(--navy);color:rgba(255,255,255,.75);pa
 <p class="meta">${intro} Last updated: ${UPDATED}</p>${body}</main>
 <footer>&copy; ${new Date().getFullYear()} ${TRADE_NAME}, a trade name of ${LEGAL_NAME}. All rights reserved.<br>${ADDRESS} &middot; ${PHONE}<br>
 <a href="/privacy-policy">Privacy Policy</a> &middot; <a href="/terms-and-conditions">Terms &amp; Conditions</a> &middot; <a href="/contact">Contact</a></footer>
+<script defer src="/gpc-top.js?v=1"></script>
 </body></html>`;
 }
 
