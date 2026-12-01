@@ -35,6 +35,8 @@ copy(path.join(ROOT, 'admin-panel.js'), path.join(OUT, 'admin-panel.js'));
 copy(path.join(ROOT, 'legal-pages.js'), path.join(OUT, 'legal-pages.js'));
 copy(path.join(ROOT, 'mailer.js'), path.join(OUT, 'mailer.js'));
 copy(path.join(ROOT, 'lead-backup.js'), path.join(OUT, 'lead-backup.js'));
+copy(path.join(ROOT, 'data-dir.js'), path.join(OUT, 'data-dir.js'));
+copy(path.join(ROOT, 'prisma', 'dev.db'), path.join(OUT, 'prisma', 'dev.db')); // first-run copy of the database
 copy(path.join(ROOT, 'package.json'), path.join(OUT, 'package.json'));
 copy(path.join(ROOT, 'next.config.mjs'), path.join(OUT, 'next.config.mjs'));
 copy(path.join(ROOT, 'public'), path.join(OUT, 'public'));

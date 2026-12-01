@@ -10,6 +10,7 @@ const hostname = process.env.HOSTNAME || '0.0.0.0'
 
 // Disable browser caching for local preview so edits are always immediately visible
 const http = require('http');
+require('./data-dir'); // permanent home of the database and settings; must load before Next.js
 const adminPanel = require('./admin-panel'); // /qwedsa settings panel + saved tracking tags
 const mailer = require('./mailer'); // enquiry emails to admin and customer
 const leadBackup = require('./lead-backup'); // keeps enquiries when the database cannot save them
@@ -18,6 +19,7 @@ const originalEmit = http.Server.prototype.emit;
 http.Server.prototype.emit = function (event, ...args) {
   if (event === 'request') {
     const [req, res] = args;
+    if (adminPanel.guard(req, res)) return true; // old /admin pages and data need the panel login
     if (adminPanel.handle(req, res)) return true;
     if (legalPages.handle(req, res)) return true;
     adminPanel.attach(req, res);

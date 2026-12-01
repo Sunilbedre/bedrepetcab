@@ -23,9 +23,10 @@ const fs = require('fs');
 const path = require('path');
 const mailer = require('./mailer');
 const leadBackup = require('./lead-backup');
+const dataDir = require('./data-dir');
 
 const PANEL = ('/' + String(process.env.GPC_ADMIN_PATH || 'qwedsa').replace(/^\/+|\/+$/g, '')).toLowerCase();
-const SETTINGS_FILE = process.env.GPC_SETTINGS_FILE || path.join(__dirname, 'data', 'site-settings.json');
+const SETTINGS_FILE = dataDir.SETTINGS_FILE;
 const LEADS_FILE = path.join(path.dirname(SETTINGS_FILE), 'enquiries-backup.jsonl');
 const DEFAULT_USER = process.env.GPC_ADMIN_USER || 'gpcadmin';
 const DEFAULT_HASH = process.env.GPC_ADMIN_PASSWORD_HASH || 'scrypt$4e4e897d4f931c3b9b07cc2d8da5967c$6f3354d5257d536a7996ee41b7bfd805e5a881456f2a3e58b9971ecbb0f2672e26b2ef2feb959759fd4a4c1df297dd2d01e1a98efb5477a2b64543c98e29146a';
@@ -243,6 +244,64 @@ function fail(ip) {
   attempts.set(ip, a);
 }
 
+/* ---------------------------------------------------------------- database */
+
+let prisma = null;
+function db() {
+  if (!prisma) { const { PrismaClient } = require('@prisma/client'); prisma = new PrismaClient(); }
+  return prisma;
+}
+async function enquiries() {
+  const q = { orderBy: { createdAt: 'desc' }, take: 100 };
+  const [taxiRequests, intlRequests] = await Promise.all([db().taxiEnquiry.findMany(q), db().internationalEnquiry.findMany(q)]);
+  return { taxiRequests, intlRequests };
+}
+
+/* ---------------------------------------------------------------- old /admin area */
+
+/* The compiled /admin pages and /api/admin/* have no real access check, so they ask for the panel login first
+   (the browser shows its own sign-in box). Their data requests are answered with current database rows. */
+const verified = new Map(); // fingerprint of an accepted Authorization header -> expiry
+function basicOk(req) {
+  const m = /^Basic ([A-Za-z0-9+/=]+)$/.exec(String(req.headers.authorization || ''));
+  if (!m) return null;
+  const c = creds();
+  const key = crypto.createHash('sha256').update(c.user + '|' + c.hash + '|' + m[1]).digest('hex');
+  if (verified.get(key) > Date.now()) return true;
+  const text = Buffer.from(m[1], 'base64').toString('utf8');
+  const i = text.indexOf(':');
+  if (i < 0 || text.slice(0, i).toLowerCase() !== c.user.toLowerCase() || !verifyPassword(text.slice(i + 1), c.hash)) return false;
+  verified.set(key, Date.now() + 10 * 60 * 1000);
+  return true;
+}
+function guard(req, res) {
+  let p = String(req.url || '').split('?')[0];
+  try { p = decodeURIComponent(p); } catch (e) { /* keep as sent */ }
+  p = p.replace(/\\/g, '/').replace(/\/{2,}/g, '/').toLowerCase();
+  if (!/^\/(api\/)?admin(\/|\.|$)/.test(p)) return false;
+  const ip = clientIp(req);
+  if (locked(ip)) { send(res, 429, 'Too many attempts. Try again in 15 minutes.', 'text/plain'); return true; }
+  const ok = basicOk(req);
+  if (!ok) {
+    if (ok === false) fail(ip);
+    send(res, 401, 'Sign in with the site settings username and password.', 'text/plain', { 'WWW-Authenticate': 'Basic realm="Global Pet Cab admin", charset="UTF-8"' });
+    return true;
+  }
+  attempts.delete(ip);
+  // changes are only accepted from this site itself
+  if (req.method !== 'GET' && req.method !== 'HEAD' && !sameOrigin(req)) { send(res, 403, 'Blocked', 'text/plain'); return true; }
+  const failed = () => json(res, 500, { success: false, message: 'Database unavailable' });
+  if (req.method === 'GET' && p.replace(/\/$/, '') === '/api/admin/enquiries') {
+    enquiries().then((r) => json(res, 200, Object.assign({ success: true }, r)), failed);
+    return true;
+  }
+  if (req.method === 'GET' && p.replace(/\/$/, '') === '/api/admin/pricing') {
+    Promise.resolve().then(() => db().pricingSettings.findUnique({ where: { id: 'default' } })).then((s) => json(res, 200, { success: true, settings: s }), failed);
+    return true;
+  }
+  return false; // signed in: let Next.js serve it
+}
+
 /* ---------------------------------------------------------------- http helpers */
 
 function send(res, status, body, type, extra) {
@@ -329,7 +388,15 @@ async function api(req, res, route) {
     try { persist(load().settings, { user: nu, hash: makeHash(np) }); } catch (e) { return json(res, 500, { error: 'Could not save the new password' }); }
     return json(res, 200, { ok: true }, { 'Set-Cookie': cookieHeader(req, '', 0) });
   }
-  if (route === '/leads' && method === 'GET') return json(res, 200, { leads: leadBackup.list(LEADS_FILE, 200) });
+  if (route === '/leads' && method === 'GET') {
+    const out = { leads: leadBackup.list(LEADS_FILE, 200), saved: [], database: true };
+    try {
+      const r = await enquiries();
+      const row = (form) => (d) => ({ referenceId: d.referenceId, form, receivedAt: d.createdAt, data: d });
+      out.saved = r.taxiRequests.map(row('taxi')).concat(r.intlRequests.map(row('relocation'))).sort((a, b) => new Date(b.receivedAt) - new Date(a.receivedAt)).slice(0, 100);
+    } catch (e) { console.error('[panel] database: ' + e.message); out.database = false; }
+    return json(res, 200, out);
+  }
   if (route === '/mail' && method === 'GET') return json(res, 200, publicMail());
   if (route === '/mail' && method === 'PUT') {
     let b; try { b = await readBody(req); } catch (e) { return json(res, 400, { error: 'Bad request' }); }
@@ -511,13 +578,17 @@ function dashView(){
   $('#lo').onclick=function(){call('POST','/logout').then(function(){loginView()})};
   $('#sv').onclick=save;$('#pv').onclick=preview;$('#bk').onclick=backup;$('#cp').onclick=changePw;$('#mc').onclick=function(){$('#md').style.display='none'};
   call('GET','/mail').then(function(r){if(r.s===200)mailView(r.j)});
-  call('GET','/leads').then(function(r){if(r.s===200&&r.j.leads.length)leadView(r.j.leads)});
+  call('GET','/leads').then(function(r){if(r.s===200)leadView(r.j)});
 }
-function leadView(list){
-  var html='<h2>Enquiries the database could not save ('+list.length+')</h2><p class="hint">The website database is not saving. These enquiries were kept here instead. Please follow up with each customer.</p>';
-  list.forEach(function(l){var d=l.data||{};
-    var rows=Object.keys(d).filter(function(k){return d[k]!==''&&d[k]!=null&&k!=='breakdownJson'&&k!=='servicesJson'}).map(function(k){return h(k)+': '+h(String(d[k]))}).join('<br>');
-    html+='<details style="border-top:1px solid var(--line);padding:.6rem 0"><summary style="cursor:pointer"><b>'+h(l.referenceId)+'</b> · '+h(d.customerName||'')+' · '+h(d.phone||'')+' <span class="meta">'+h(new Date(l.receivedAt).toLocaleString())+'</span></summary><div style="padding:.5rem 0;font-size:.9rem;word-break:break-word">'+rows+'</div></details>'});
+function leadView(j){
+  var skip={id:1,breakdownJson:1,servicesJson:1,createdAt:1,updatedAt:1,referenceId:1};
+  function items(list){return list.map(function(l){var d=l.data||{};
+    var rows=Object.keys(d).filter(function(k){return d[k]!==''&&d[k]!=null&&!skip[k]}).map(function(k){return h(k)+': '+h(String(d[k]))}).join('<br>');
+    return '<details style="border-top:1px solid var(--line);padding:.6rem 0"><summary style="cursor:pointer"><b>'+h(l.referenceId)+'</b> · '+h(d.customerName||'')+' · '+h(d.phone||'')+' <span class="meta">'+h(new Date(l.receivedAt).toLocaleString())+'</span></summary><div style="padding:.5rem 0;font-size:.9rem;word-break:break-word">'+rows+'</div></details>'}).join('')}
+  var html='<h2>Enquiries</h2>';
+  if(!j.database)html+='<p class="hint">The database cannot be read right now.</p>';
+  if(j.leads.length)html+='<p class="hint">'+j.leads.length+' enquiries could not be saved to the database and were kept in the backup file. Please follow up with them.</p>'+items(j.leads);
+  html+='<p class="d" style="margin-top:.8rem">'+(j.saved.length?'Latest '+j.saved.length+' from the database.':'No enquiries in the database yet.')+'</p>'+items(j.saved);
   var c=$('#leadcard');c.innerHTML=html;c.style.display='block';
 }
 var MAIL=[['host','SMTP server','text'],['port','Port (587, 2525 or 25)','text'],['user','SMTP username','text'],['pass','SMTP password','password'],['from','Send from (address)','email'],['fromName','Sender name','text'],['admin','Admin copy goes to','email']];
@@ -546,4 +617,4 @@ boot();
 })();
 </script></body></html>`;
 
-module.exports = { handle, attach, inject, snippets, mailConfig, LEADS_FILE, PANEL, _internals: { validate, makeHash, verifyPassword } };
+module.exports = { guard, handle, attach, inject, snippets, mailConfig, LEADS_FILE, PANEL, _internals: { validate, makeHash, verifyPassword } };

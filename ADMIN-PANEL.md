@@ -53,3 +53,13 @@ A pet taxi booking or relocation request sends one email to the admin and one to
 If the database cannot save an enquiry, `lead-backup.js` stores it in `enquiries-backup.jsonl` next to the settings file,
 confirms it to the customer, sends the usual emails and lists it in the panel. Set `GPC_SETTINGS_FILE` to a folder outside
 the app folder so these entries survive a redeploy.
+
+## Database and data folder (`data-dir.js`)
+
+- On the Linux host the database (`gpc.db`), panel settings and enquiry backup live in `~/gpc-data`, outside the app, so a
+  redeploy does not erase them. Override with `GPC_DATA_DIR`. On Windows / macOS they live in the git-ignored `data/` folder.
+- The first start copies `prisma/dev.db` there; it is never overwritten afterwards. Back that folder up from time to time.
+- `/qwedsa` lists the latest enquiries. The old `/admin` pages and `/api/admin/*` now ask for the panel username and
+  password first. Saving prices and changing status in the old dashboard do not work in this build.
+- Command line (`db:push`, `db:seed`) needs `GPC_DATABASE_URL`, see `.env.example`.
+- Local Windows: run `npx prisma generate` once so the database engine for Windows is present.
