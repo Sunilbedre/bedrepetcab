@@ -14,12 +14,14 @@
  *   GPC_ADMIN_USER            login name                         (default below)
  *   GPC_ADMIN_PASSWORD_HASH   scrypt$<salt>$<hash>, replaces the built-in one
  *   GPC_SESSION_SECRET        signs the login cookie             (default derived from the password hash)
+ *   SMTP_HOST, SMTP_PORT, SMTP_USER, SMTP_PASS, MAIL_FROM, MAIL_ADMIN   email settings (values saved in the panel win)
  * A password changed inside the panel is saved in the settings file and wins over the built-in one.
  */
 
 const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
+const mailer = require('./mailer');
 
 const PANEL = ('/' + String(process.env.GPC_ADMIN_PATH || 'qwedsa').replace(/^\/+|\/+$/g, '')).toLowerCase();
 const SETTINGS_FILE = process.env.GPC_SETTINGS_FILE || path.join(__dirname, 'data', 'site-settings.json');
@@ -68,13 +70,14 @@ function load() {
   const f = readFile();
   const s = Object.assign({}, DEFAULTS);
   for (const k of Object.keys(DEFAULTS)) if (f.settings && f.settings[k] !== undefined) s[k] = f.settings[k];
-  cache = { settings: s, auth: f.auth || null, updatedAt: f.updatedAt || null, mt };
+  cache = { settings: s, auth: f.auth || null, mail: f.mail || {}, updatedAt: f.updatedAt || null, mt };
   return cache;
 }
-function persist(settings, auth) {
+function persist(settings, auth, mail) {
+  if (mail === undefined) mail = load().mail; // keep the saved email settings
   const dir = path.dirname(SETTINGS_FILE);
   fs.mkdirSync(dir, { recursive: true });
-  const body = JSON.stringify({ settings, auth: auth || null, updatedAt: new Date().toISOString() }, null, 2);
+  const body = JSON.stringify({ settings, auth: auth || null, mail, updatedAt: new Date().toISOString() }, null, 2);
   if (fs.existsSync(SETTINGS_FILE)) { try { fs.copyFileSync(SETTINGS_FILE, SETTINGS_FILE + '.bak'); } catch (e) { /* ignore */ } }
   const tmp = SETTINGS_FILE + '.tmp';
   fs.writeFileSync(tmp, body, { mode: 0o600 });
@@ -94,6 +97,44 @@ function validate(input) {
     if (v.length > 20000) errors[k] = 'Too long (20,000 characters maximum)';
     out[k] = v;
   }
+  return { out, errors };
+}
+
+/* ---------------------------------------------------------------- email settings */
+
+function mailConfig() {
+  const m = load().mail || {};
+  const pick = (k, env, def) => (m[k] !== undefined && m[k] !== '' ? m[k] : process.env[env] || def);
+  const c = {
+    enabled: m.enabled !== false,
+    sendClient: m.sendClient !== false,
+    host: pick('host', 'SMTP_HOST', 'relay.mailbaby.net'),
+    port: Number(pick('port', 'SMTP_PORT', 587)),
+    user: pick('user', 'SMTP_USER', ''),
+    pass: pick('pass', 'SMTP_PASS', ''),
+    from: pick('from', 'MAIL_FROM', 'info@globalpetcab.ae'),
+    fromName: pick('fromName', 'MAIL_FROM_NAME', 'Global Pet Cab'),
+    admin: pick('admin', 'MAIL_ADMIN', 'info@globalpetcab.ae'),
+  };
+  c.ready = c.enabled && !!(c.host && c.user && c.pass);
+  return c;
+}
+const publicMail = () => { const c = mailConfig(); const o = Object.assign({}, c, { passSet: !!c.pass }); delete o.pass; return o; };
+function validateMail(b) {
+  const errors = {};
+  const str = (k) => String(b[k] == null ? '' : b[k]).trim();
+  const out = { enabled: b.enabled !== false, sendClient: b.sendClient !== false, host: str('host'), port: str('port'), user: str('user'), from: str('from'), fromName: str('fromName'), admin: str('admin') };
+  if (out.host && !/^[A-Za-z0-9.-]{3,253}$/.test(out.host)) errors.mail_host = 'Server name looks like relay.example.net';
+  if (out.port && !(/^\d{2,5}$/.test(out.port) && +out.port <= 65535)) errors.mail_port = 'Port is a number, e.g. 587';
+  if (out.user.length > 200) errors.mail_user = 'Too long';
+  if (out.from && !mailer.isEmail(out.from)) errors.mail_from = 'Enter an email address';
+  if (out.admin && !mailer.isEmail(out.admin)) errors.mail_admin = 'Enter one email address';
+  const pass = String(b.pass || '');
+  if (pass.length > 200) errors.mail_pass = 'Too long';
+  const old = load().mail || {};
+  // blank keeps the saved password, but never carries it over to a different server
+  if (!pass && old.pass && out.host !== (old.host || '')) errors.mail_pass = 'Enter the password again for the new server';
+  out.pass = pass || old.pass || '';
   return { out, errors };
 }
 
@@ -281,6 +322,28 @@ async function api(req, res, route) {
     try { persist(load().settings, { user: nu, hash: makeHash(np) }); } catch (e) { return json(res, 500, { error: 'Could not save the new password' }); }
     return json(res, 200, { ok: true }, { 'Set-Cookie': cookieHeader(req, '', 0) });
   }
+  if (route === '/mail' && method === 'GET') return json(res, 200, publicMail());
+  if (route === '/mail' && method === 'PUT') {
+    let b; try { b = await readBody(req); } catch (e) { return json(res, 400, { error: 'Bad request' }); }
+    const { out, errors } = validateMail(b || {});
+    if (Object.keys(errors).length) return json(res, 422, { error: 'Please fix the highlighted fields', errors });
+    try { persist(load().settings, load().auth, out); } catch (e) { return json(res, 500, { error: 'Could not save the email settings' }); }
+    return json(res, 200, publicMail());
+  }
+  if (route === '/mail/test' && method === 'POST') {
+    let b; try { b = await readBody(req); } catch (e) { return json(res, 400, { error: 'Bad request' }); }
+    const c = mailConfig(); const to = String(b.to || c.admin).trim();
+    if (!mailer.isEmail(to)) return json(res, 422, { error: 'Enter an email address to send the test to' });
+    if (!c.user || !c.pass) return json(res, 422, { error: 'Save the username and password first' });
+    try {
+      await mailer.send(c, { to, subject: 'Test email from your website', text: 'Email sending works.', html: mailer.preview('customer', 'taxi') });
+      return json(res, 200, { ok: true });
+    } catch (e) { return json(res, 502, { error: e.message }); }
+  }
+  const pm = /^\/mail\/preview\/(admin|customer)-(taxi|relocation)$/.exec(route);
+  if (pm && method === 'GET') {
+    return send(res, 200, mailer.preview(pm[1], pm[2]), 'text/html; charset=utf-8', { 'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'" });
+  }
   return json(res, 404, { error: 'Not found' });
 }
 
@@ -373,7 +436,7 @@ a{color:var(--brand)}h1,h2,h3{margin:0;line-height:1.2}
 .card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:1.25rem;margin:0 0 1rem}
 .card h2{font-size:1.05rem;margin-bottom:.25rem}.card p.d{margin:.1rem 0 1rem;color:var(--mut);font-size:.9rem}
 .row{display:grid;gap:.4rem;margin:0 0 .9rem}.row label{font-weight:600;font-size:.9rem}.row small{color:var(--mut)}
-input[type=text],input[type=password],textarea{width:100%;padding:.65rem .75rem;border:1.5px solid var(--line);border-radius:10px;font:inherit;background:#fff}
+input[type=text],input[type=password],input[type=email],textarea{width:100%;padding:.65rem .75rem;border:1.5px solid var(--line);border-radius:10px;font:inherit;background:#fff}
 input:focus,textarea:focus{outline:2px solid rgba(14,115,150,.25);border-color:var(--brand)}
 textarea{min-height:120px;font:13px/1.45 ui-monospace,Consolas,monospace}
 .bad{border-color:var(--err)!important}.msg{color:var(--err);font-size:.85rem}
@@ -431,12 +494,29 @@ function dashView(){
   html+='</div></div><div class="card"><h2>Custom code</h2><p class="d">Any other snippet (chat widget, another pixel). It is added exactly as typed, so only paste code from a source you trust.</p>'+
   '<div class="row"><label for="customHead">In the head (top of every page)</label><textarea id="customHead" spellcheck="false" placeholder="&lt;script&gt;...&lt;/script&gt;">'+h(s.customHead||'')+'</textarea><div class="msg" data-e="customHead"></div></div>'+
   '<div class="row"><label for="customBodyEnd">At the end of the body</label><textarea id="customBodyEnd" spellcheck="false" placeholder="&lt;script&gt;...&lt;/script&gt;">'+h(s.customBodyEnd||'')+'</textarea><div class="msg" data-e="customBodyEnd"></div></div></div>';
+  html+='<div class="card" id="mailcard"><h2>Email (SMTP)</h2><p class="d">Loading…</p></div>';
   html+='<div class="card"><h2>Account</h2><p class="d">Change the login name or password. You will be signed out afterwards.</p><div class="grid2"><div class="row"><label for="cu">Login name</label><input type="text" id="cu" value="'+h(user)+'" autocomplete="off"></div><div class="row"><label for="cc">Current password</label><input type="password" id="cc" autocomplete="current-password"></div></div><div class="row"><label for="cn">New password (10+ characters)</label><input type="password" id="cn" autocomplete="new-password"></div><button class="btn g" id="cp">Change login</button></div>';
   html+='<p class="meta">Settings are stored in the file <b>'+h(S.file)+'</b> on the server. Keep a copy using Download backup.</p></div>';
   html+='<div class="bar"><button class="btn g" id="pv">Preview code</button><button class="btn g" id="bk">Download backup</button><button class="btn" id="sv">Save changes</button></div><div class="modal" id="md"><div class="box"><div style="display:flex;align-items:center;margin-bottom:.6rem"><h2 style="flex:1">Code added to every page</h2><button class="btn g" id="mc">Close</button></div><div id="mb"></div></div></div>';
   app.innerHTML=html;
   $('#lo').onclick=function(){call('POST','/logout').then(function(){loginView()})};
   $('#sv').onclick=save;$('#pv').onclick=preview;$('#bk').onclick=backup;$('#cp').onclick=changePw;$('#mc').onclick=function(){$('#md').style.display='none'};
+  call('GET','/mail').then(function(r){if(r.s===200)mailView(r.j)});
+}
+var MAIL=[['host','SMTP server','text'],['port','Port (587, 2525 or 25)','text'],['user','SMTP username','text'],['pass','SMTP password','password'],['from','Send from (address)','email'],['fromName','Sender name','text'],['admin','Admin copy goes to','email']];
+function mailView(m){
+  var q=function(v){return h(v==null?'':String(v)).replace(/"/g,'&quot;')};
+  var html='<h2>Email (SMTP)</h2><p class="d">Each booking or quote request sends one email to you and one to the customer.</p>'+
+  '<p class="hint">'+(m.ready?'Email sending is set up.':'Email is not sending yet. Enter the SMTP username and password, then Save email settings.')+'</p>'+
+  '<div class="sw" style="margin-bottom:.5rem"><input type="checkbox" id="mail_enabled"'+(m.enabled?' checked':'')+'><label for="mail_enabled">Send emails</label></div>'+
+  '<div class="sw" style="margin-bottom:1rem"><input type="checkbox" id="mail_sendClient"'+(m.sendClient?' checked':'')+'><label for="mail_sendClient">Send a copy to the customer</label></div><div class="grid2">';
+  MAIL.forEach(function(f){var pw=f[0]==='pass';html+='<div class="row"><label for="mail_'+f[0]+'">'+f[1]+'</label><input type="'+f[2]+'" id="mail_'+f[0]+'" value="'+(pw?'':q(m[f[0]]))+'"'+(pw?' autocomplete="new-password" placeholder="'+(m.passSet?'saved, leave blank to keep':'not set')+'"':' autocomplete="off"')+'><div class="msg" data-e="mail_'+f[0]+'"></div></div>'});
+  html+='</div><button class="btn" id="msave">Save email settings</button><div class="row" style="margin-top:1.1rem"><label for="mtest">Send a test email to</label><input type="email" id="mtest" value="'+q(m.admin)+'"><div><button class="btn g" id="mtb">Send test</button></div><div class="meta" id="mtr"></div></div>'+
+  '<div class="row" style="margin:0"><label>Email templates</label><div>'+[['customer-taxi','Customer: pet taxi'],['customer-relocation','Customer: relocation'],['admin-taxi','Admin: pet taxi'],['admin-relocation','Admin: relocation']].map(function(p){return '<a href="'+API+'/mail/preview/'+p[0]+'" target="_blank" rel="noopener" style="display:inline-block;margin-right:1rem">'+p[1]+'</a>'}).join('')+'</div></div>';
+  $('#mailcard').innerHTML=html;
+  $('#msave').onclick=function(){var o={enabled:$('#mail_enabled').checked,sendClient:$('#mail_sendClient').checked};MAIL.forEach(function(f){o[f[0]]=$('#mail_'+f[0]).value});
+    call('PUT','/mail',o).then(function(r){if(r.s===200){mailView(r.j);toast('Email settings saved')}else if(r.s===401){loginView('Please sign in again')}else{showErrors(r.j.errors);toast(r.j.error||'Could not save',true)}})};
+  $('#mtb').onclick=function(){var b=$('#mtb');b.disabled=true;$('#mtr').textContent='Sending…';call('POST','/mail/test',{to:$('#mtest').value}).then(function(r){b.disabled=false;$('#mtr').textContent=r.s===200?'Test email sent. Check the inbox and spam folder.':(r.j.error||'Could not send')})};
 }
 function collect(){var o={enabled:$('#enabled').checked};FIELDS.concat(VER).forEach(function(f){o[f[1]]=$('#'+f[1]).value.trim()});o.customHead=$('#customHead').value;o.customBodyEnd=$('#customBodyEnd').value;return o}
 function showErrors(errs){[].forEach.call(document.querySelectorAll('[data-e]'),function(e){var k=e.getAttribute('data-e'),i=document.getElementById(k);e.textContent=errs&&errs[k]||'';if(i)i.classList.toggle('bad',!!(errs&&errs[k]))});var first=errs&&Object.keys(errs)[0];if(first){var el=document.getElementById(first);if(el)el.scrollIntoView({block:'center'})}}
@@ -449,4 +529,4 @@ boot();
 })();
 </script></body></html>`;
 
-module.exports = { handle, attach, inject, snippets, PANEL, _internals: { validate, makeHash, verifyPassword } };
+module.exports = { handle, attach, inject, snippets, mailConfig, PANEL, _internals: { validate, makeHash, verifyPassword } };

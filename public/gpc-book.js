@@ -2,7 +2,7 @@
    Price comes from POST /api/taxi/quote; the booking request is saved through POST /api/taxi/enquiry and confirmed on WhatsApp.
    The page re-renders on the client, so the wizard mounts whenever #gpc-book-root appears. */
 (function () {
-  var WA_NUMBER = '971501234567'; // placeholder: replace with the real WhatsApp number
+  var WA_NUMBER = '971585036567';
   var STEPS = ['Ride', 'Details', 'You', 'Pet', 'Confirm'];
   var AIRPORTS = [['DXB', 'Dubai International (DXB)'], ['DWC', 'Al Maktoum (DWC)'], ['AUH', 'Abu Dhabi (AUH)'], ['SHJ', 'Sharjah (SHJ)'], ['RKT', 'Ras Al Khaimah (RKT)'], ['FJR', 'Fujairah (FJR)']];
   var CITY_ROUTES = [['sharjah', 'Dubai ↔ Sharjah / Ajman'], ['abudhabi', 'Dubai ↔ Abu Dhabi / Al Ain'], ['hatta', 'Dubai ↔ Hatta']];

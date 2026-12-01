@@ -2,7 +2,7 @@
    Pick how the pet travels, the airline (cargo only) and the pets: the fee breakdown and total update live.
    Styled with the .gb-* classes of the booking pages plus .gc-* below. */
 (function () {
-  var WA = '971501234567';
+  var WA = '971585036567';
 
   /* ---- rate card (AED). Per pet group: import permit and MOCCAE release fee. ---- */
   var PETS = [

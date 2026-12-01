@@ -2,7 +2,7 @@
    Screen 1 = route and pet, screen 2 = health questions and contact details. The request is saved through POST /api/international/enquiry.
    Styled with the .gb-* classes of the pet taxi booking page. The page re-renders on the client, so the form mounts whenever #gpc-reloc-root appears. */
 (function () {
-  var WA_NUMBER = '971501234567'; // placeholder: replace with the real WhatsApp number
+  var WA_NUMBER = '971585036567';
   var STEPS = ['Route & pet', 'Health & contact'];
   var YNS = [['Yes', 'Yes'], ['No', 'No'], ['Not Sure', 'Not sure']];
 
@@ -51,7 +51,7 @@
     var d = S.done, route = S.oCity + ', ' + S.oCountry + ' to ' + S.dCity + ', ' + S.dCountry;
     var msg = 'Hello Global Pet Cab Dubai, I just sent a pet relocation enquiry.\nReference: ' + d.ref + '\nRoute: ' + route + '\nPet: ' + (S.petName || S.petType) + ' (' + S.petType + ')\nName: ' + S.name;
     return '<div class="gb-done"><div class="tick">✓</div><h2>Enquiry received</h2><p>Your reference is <b>' + esc(d.ref) + '</b>. Our relocation team will review the rules for <b>' + esc(route) + '</b> and send your customised proposal.</p>' +
-      '<a class="gb-btn wa" target="_blank" rel="noopener noreferrer" href="https://wa.me/' + WA_NUMBER + '?text=' + encodeURIComponent(msg) + '">Continue on WhatsApp</a><a class="gb-btn ghost" href="tel:+971501234567">Call the relocation team</a></div>';
+      '<a class="gb-btn wa" target="_blank" rel="noopener noreferrer" href="https://wa.me/' + WA_NUMBER + '?text=' + encodeURIComponent(msg) + '">Continue on WhatsApp</a><a class="gb-btn ghost" href="tel:+971585036567">Call the relocation team</a></div>';
   }
   function side() {
     return '<div class="gb-quote"><div class="gb-q-h"><span>What happens next</span></div><ul class="gb-next"><li><b>1</b><span>We review the import and export rules for your route.</span></li><li><b>2</b><span>You get a customised proposal with every step and cost.</span></li><li><b>3</b><span>We handle permits, crate, flight and delivery door to door.</span></li></ul><p class="gb-q-m">Replies usually arrive within one working day.</p></div>';

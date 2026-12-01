@@ -31,3 +31,19 @@ uncompressed from the inner server (the host's proxy compresses it again).
 - The session cookie is `HttpOnly`, `SameSite=Strict`, `Secure` on https, valid 8 hours.
 - Changes need the same origin and an `X-Requested-With` header (basic CSRF protection).
 - Custom code is added exactly as typed. Only paste code from a source you trust.
+
+## Enquiry emails (`mailer.js`)
+
+A pet taxi booking or relocation request sends one email to the admin and one to the customer.
+
+1. In the panel open **Email (SMTP)**, enter the SMTP username and password, **Save email settings**, then **Send test**.
+2. The four templates can be previewed from links in the same card.
+
+- Settings saved in the panel are stored in the settings file (the password is stored as typed, so keep that file private;
+  it is never sent back to the browser or included in "Download backup"). Alternatively set the environment variables
+  `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `MAIL_FROM`, `MAIL_ADMIN`.
+- Never commit SMTP credentials to this repository.
+- The sender domain (`globalpetcab.ae`) must be allowed to send through the relay (SPF / DKIM DNS records), or mail
+  may be rejected or land in spam.
+- Limits against abuse: 10 submissions per visitor per hour, 3 customer copies per address per hour.
+- If the database save fails, the admin still gets an email marked **[NOT SAVED]**.

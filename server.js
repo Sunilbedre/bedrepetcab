@@ -11,6 +11,7 @@ const hostname = process.env.HOSTNAME || '0.0.0.0'
 // Disable browser caching for local preview so edits are always immediately visible
 const http = require('http');
 const adminPanel = require('./admin-panel'); // /qwedsa settings panel + saved tracking tags
+const mailer = require('./mailer'); // enquiry emails to admin and customer
 const legalPages = require('./legal-pages'); // /privacy-policy and /terms-and-conditions
 const originalEmit = http.Server.prototype.emit;
 http.Server.prototype.emit = function (event, ...args) {
@@ -19,6 +20,7 @@ http.Server.prototype.emit = function (event, ...args) {
     if (adminPanel.handle(req, res)) return true;
     if (legalPages.handle(req, res)) return true;
     adminPanel.attach(req, res);
+    mailer.attach(req, res, adminPanel.mailConfig);
     const originalSetHeader = res.setHeader;
     res.setHeader = function (name, value) {
       if (typeof name === 'string' && name.toLowerCase() === 'cache-control') {
