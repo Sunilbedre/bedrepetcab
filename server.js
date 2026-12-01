@@ -12,6 +12,7 @@ const hostname = process.env.HOSTNAME || '0.0.0.0'
 const http = require('http');
 const adminPanel = require('./admin-panel'); // /qwedsa settings panel + saved tracking tags
 const mailer = require('./mailer'); // enquiry emails to admin and customer
+const leadBackup = require('./lead-backup'); // keeps enquiries when the database cannot save them
 const legalPages = require('./legal-pages'); // /privacy-policy and /terms-and-conditions
 const originalEmit = http.Server.prototype.emit;
 http.Server.prototype.emit = function (event, ...args) {
@@ -21,6 +22,7 @@ http.Server.prototype.emit = function (event, ...args) {
     if (legalPages.handle(req, res)) return true;
     adminPanel.attach(req, res);
     mailer.attach(req, res, adminPanel.mailConfig);
+    leadBackup.attach(req, res, adminPanel.LEADS_FILE);
     const originalSetHeader = res.setHeader;
     res.setHeader = function (name, value) {
       if (typeof name === 'string' && name.toLowerCase() === 'cache-control') {

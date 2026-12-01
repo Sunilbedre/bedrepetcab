@@ -22,9 +22,11 @@ const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
 const mailer = require('./mailer');
+const leadBackup = require('./lead-backup');
 
 const PANEL = ('/' + String(process.env.GPC_ADMIN_PATH || 'qwedsa').replace(/^\/+|\/+$/g, '')).toLowerCase();
 const SETTINGS_FILE = process.env.GPC_SETTINGS_FILE || path.join(__dirname, 'data', 'site-settings.json');
+const LEADS_FILE = path.join(path.dirname(SETTINGS_FILE), 'enquiries-backup.jsonl');
 const DEFAULT_USER = process.env.GPC_ADMIN_USER || 'gpcadmin';
 const DEFAULT_HASH = process.env.GPC_ADMIN_PASSWORD_HASH || 'scrypt$4e4e897d4f931c3b9b07cc2d8da5967c$6f3354d5257d536a7996ee41b7bfd805e5a881456f2a3e58b9971ecbb0f2672e26b2ef2feb959759fd4a4c1df297dd2d01e1a98efb5477a2b64543c98e29146a';
 const SESSION_HOURS = 8;
@@ -327,6 +329,7 @@ async function api(req, res, route) {
     try { persist(load().settings, { user: nu, hash: makeHash(np) }); } catch (e) { return json(res, 500, { error: 'Could not save the new password' }); }
     return json(res, 200, { ok: true }, { 'Set-Cookie': cookieHeader(req, '', 0) });
   }
+  if (route === '/leads' && method === 'GET') return json(res, 200, { leads: leadBackup.list(LEADS_FILE, 200) });
   if (route === '/mail' && method === 'GET') return json(res, 200, publicMail());
   if (route === '/mail' && method === 'PUT') {
     let b; try { b = await readBody(req); } catch (e) { return json(res, 400, { error: 'Bad request' }); }
@@ -499,6 +502,7 @@ function dashView(){
   html+='</div></div><div class="card"><h2>Custom code</h2><p class="d">Any other snippet (chat widget, another pixel). It is added exactly as typed, so only paste code from a source you trust.</p>'+
   '<div class="row"><label for="customHead">In the head (top of every page)</label><textarea id="customHead" spellcheck="false" placeholder="&lt;script&gt;...&lt;/script&gt;">'+h(s.customHead||'')+'</textarea><div class="msg" data-e="customHead"></div></div>'+
   '<div class="row"><label for="customBodyEnd">At the end of the body</label><textarea id="customBodyEnd" spellcheck="false" placeholder="&lt;script&gt;...&lt;/script&gt;">'+h(s.customBodyEnd||'')+'</textarea><div class="msg" data-e="customBodyEnd"></div></div></div>';
+  html+='<div class="card" id="leadcard" style="display:none"></div>';
   html+='<div class="card" id="mailcard"><h2>Email (SMTP)</h2><p class="d">Loading…</p></div>';
   html+='<div class="card"><h2>Account</h2><p class="d">Change the login name or password. You will be signed out afterwards.</p><div class="grid2"><div class="row"><label for="cu">Login name</label><input type="text" id="cu" value="'+h(user)+'" autocomplete="off"></div><div class="row"><label for="cc">Current password</label><input type="password" id="cc" autocomplete="current-password"></div></div><div class="row"><label for="cn">New password (10+ characters)</label><input type="password" id="cn" autocomplete="new-password"></div><button class="btn g" id="cp">Change login</button></div>';
   html+='<p class="meta">Settings are stored in the file <b>'+h(S.file)+'</b> on the server. Keep a copy using Download backup.</p></div>';
@@ -507,6 +511,14 @@ function dashView(){
   $('#lo').onclick=function(){call('POST','/logout').then(function(){loginView()})};
   $('#sv').onclick=save;$('#pv').onclick=preview;$('#bk').onclick=backup;$('#cp').onclick=changePw;$('#mc').onclick=function(){$('#md').style.display='none'};
   call('GET','/mail').then(function(r){if(r.s===200)mailView(r.j)});
+  call('GET','/leads').then(function(r){if(r.s===200&&r.j.leads.length)leadView(r.j.leads)});
+}
+function leadView(list){
+  var html='<h2>Enquiries the database could not save ('+list.length+')</h2><p class="hint">The website database is not saving. These enquiries were kept here instead. Please follow up with each customer.</p>';
+  list.forEach(function(l){var d=l.data||{};
+    var rows=Object.keys(d).filter(function(k){return d[k]!==''&&d[k]!=null&&k!=='breakdownJson'&&k!=='servicesJson'}).map(function(k){return h(k)+': '+h(String(d[k]))}).join('<br>');
+    html+='<details style="border-top:1px solid var(--line);padding:.6rem 0"><summary style="cursor:pointer"><b>'+h(l.referenceId)+'</b> · '+h(d.customerName||'')+' · '+h(d.phone||'')+' <span class="meta">'+h(new Date(l.receivedAt).toLocaleString())+'</span></summary><div style="padding:.5rem 0;font-size:.9rem;word-break:break-word">'+rows+'</div></details>'});
+  var c=$('#leadcard');c.innerHTML=html;c.style.display='block';
 }
 var MAIL=[['host','SMTP server','text'],['port','Port (587, 2525 or 25)','text'],['user','SMTP username','text'],['pass','SMTP password','password'],['from','Send from (address)','email'],['fromName','Sender name','text'],['admin','Admin copy goes to','email']];
 function mailView(m){
@@ -534,4 +546,4 @@ boot();
 })();
 </script></body></html>`;
 
-module.exports = { handle, attach, inject, snippets, mailConfig, PANEL, _internals: { validate, makeHash, verifyPassword } };
+module.exports = { handle, attach, inject, snippets, mailConfig, LEADS_FILE, PANEL, _internals: { validate, makeHash, verifyPassword } };

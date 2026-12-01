@@ -47,3 +47,9 @@ A pet taxi booking or relocation request sends one email to the admin and one to
   may be rejected or land in spam.
 - Limits against abuse: 10 submissions per visitor per hour, 3 customer copies per address per hour.
 - If the database save fails, the admin still gets an email marked **[NOT SAVED]**.
+
+## Enquiry backup
+
+If the database cannot save an enquiry, `lead-backup.js` stores it in `enquiries-backup.jsonl` next to the settings file,
+confirms it to the customer, sends the usual emails and lists it in the panel. Set `GPC_SETTINGS_FILE` to a folder outside
+the app folder so these entries survive a redeploy.
