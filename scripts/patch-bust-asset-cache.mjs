@@ -12,10 +12,12 @@ import { fileURLToPath } from 'url';
  *   - the stylesheet                      static/css/<hash>.css
  *   - the browser layout chunk            static/chunks/app/layout-<hash>.js
  *   - the home page chunk                 static/chunks/app/page-<hash>.js
+ *   - the relocation form chunk           static/chunks/50-<hash>.js
  */
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', '.next');
-const dirs = { css: path.join(ROOT, 'static', 'css'), app: path.join(ROOT, 'static', 'chunks', 'app') };
+const dirs = { css: path.join(ROOT, 'static', 'css'), app: path.join(ROOT, 'static', 'chunks', 'app'), chunks: path.join(ROOT, 'static', 'chunks') };
 const targets = [
+  ...fs.readdirSync(dirs.chunks).filter((f) => /^50-[0-9a-f]{16}\.js$/.test(f)).map((f) => ({ dir: dirs.chunks, file: f, re: /^(50-)([0-9a-f]{16})(\.js)$/ })),
   ...fs.readdirSync(dirs.css).filter((f) => /^[0-9a-f]{16}\.css$/.test(f)).map((f) => ({ dir: dirs.css, file: f, re: /^([0-9a-f]{16})(\.css)$/ })),
   ...fs.readdirSync(dirs.app).filter((f) => /^layout-[0-9a-f]{16}\.js$/.test(f)).map((f) => ({ dir: dirs.app, file: f, re: /^(layout-)([0-9a-f]{16})(\.js)$/ })),
   ...fs.readdirSync(dirs.app).filter((f) => /^page-[0-9a-f]{16}\.js$/.test(f)).map((f) => ({ dir: dirs.app, file: f, re: /^(page-)([0-9a-f]{16})(\.js)$/ })),

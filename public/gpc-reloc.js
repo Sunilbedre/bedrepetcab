@@ -33,7 +33,7 @@
     var h = '<h2>' + (out ? 'Where is your pet going?' : 'Where is your pet coming from?') + '</h2><p class="gb-sub">' + (out ? 'Tell us the destination and your pet. We check the import rules of that country for you.' : 'Tell us the starting point and your pet. We take care of the UAE import permit and arrival.') + '</p>';
     if (out) h += fixed('From', 'Dubai, United Arab Emirates') + '<div class="gb-two">' + field('dCountry', 'Destination country <i>*</i>', place('dCountry', S.dCountry, 'Start typing a country', 'country')) + field('dCity', 'Destination city <i>*</i>', place('dCity', S.dCity, 'Start typing a city', 'city')) + '</div>';
     else h += '<div class="gb-two">' + field('oCountry', 'Country your pet is in <i>*</i>', place('oCountry', S.oCountry, 'Start typing a country', 'country')) + field('oCity', 'City <i>*</i>', place('oCity', S.oCity, 'Start typing a city', 'city')) + '</div>' + fixed('To', 'Dubai, United Arab Emirates');
-    h += field('date', 'Tentative travel date', input('date', S.date, '', 'type="date" min="' + today() + '"'), 'A rough date is fine. You can change it later.') +
+    h += field('date', 'Roughly when?', select('date', S.date, [['', 'Dates not decided yet'], ['As soon as possible', 'As soon as possible'], ['Within 1 month', 'Within 1 month'], ['In 1–3 months', 'In 1–3 months'], ['In 3–6 months', 'In 3–6 months'], ['More than 6 months away', 'More than 6 months away']]), 'A rough idea is fine. You can change it later.') +
       '<div class="gb-two">' + field('petType', 'Pet type', select('petType', S.petType, [['Dog', 'Dog'], ['Cat', 'Cat'], ['Bird', 'Bird'], ['Other', 'Other']])) + field('petName', 'Pet name', input('petName', S.petName, 'e.g. Bruno')) + '</div>' +
       '<div class="gb-two">' + field('breed', 'Breed', input('breed', S.breed, 'e.g. Frenchie')) + field('weight', 'Weight (kg)', input('weight', S.weight, 'e.g. 12 kg')) + '</div>';
     return h;
@@ -83,7 +83,7 @@
     S.sending = true; S.err = ''; render();
     var out = DIR === 'from_dubai';
     fetch('/api/international/enquiry', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({
-      direction: DIR, originCountry: S.oCountry, originCity: S.oCity, destCountry: S.dCountry, destCity: S.dCity, travelDate: S.date,
+      direction: DIR, originCountry: S.oCountry, originCity: S.oCity, destCountry: S.dCountry, destCity: S.dCity, travelDate: S.date || 'Dates not decided yet',
       petType: S.petType, petName: S.petName, breed: S.breed, age: '', gender: '', weightKg: S.weight, dimensions: '',
       crateStatus: out ? S.crate : 'Not Sure', microchipStatus: S.micro, vaccinationStatus: S.vacc, rabiesStatus: out ? S.rabies : 'Not Sure',
       servicesJson: '[]', customerName: S.name, phone: S.phone, whatsapp: S.wa.trim() || S.phone, email: S.email, notes: S.notes }) })
