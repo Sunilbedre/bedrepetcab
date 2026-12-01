@@ -1,6 +1,6 @@
 2:I[4707,[],""]
 3:I[6423,[],""]
-4:I[8540,["972","static/chunks/972-00e988e771933c19.js","185","static/chunks/app/layout-b4d89efd6843aa8f.js"],"default"]
+4:I[8540,["972","static/chunks/972-00e988e771933c19.js","185","static/chunks/app/layout-7bd4d7362ca40c50.js"],"default"]
 5:{"fontFamily":"system-ui,\"Segoe UI\",Roboto,Helvetica,Arial,sans-serif,\"Apple Color Emoji\",\"Segoe UI Emoji\"","height":"100vh","textAlign":"center","display":"flex","flexDirection":"column","alignItems":"center","justifyContent":"center"}
 6:{"display":"inline-block","margin":"0 20px 0 0","padding":"0 23px 0 0","fontSize":24,"fontWeight":500,"verticalAlign":"top","lineHeight":"49px"}
 7:{"display":"inline-block"}
