@@ -2,6 +2,8 @@ import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
 
+const CHUNK50 = 'static/chunks/' + fs.readdirSync(path.join(path.dirname(fileURLToPath(import.meta.url)), '..', '.next', 'static', 'chunks')).find((f) => /^50-[0-9a-f]{16}[.]js$/.test(f)); // renamed by cache busting
+
 /*
  * Relocation quote form (international page + destination pages):
  *  - the "Select Services Required" tick list is removed (the team confirms services on the quote)
@@ -28,7 +30,7 @@ function patch(file, pairs, marker) {
 
 /* ---------- the form itself (client + server copies are minified with different names) ---------- */
 const FORMS = [
-  { file: 'static/chunks/50-13a8cbaeec2f91ec.js', J: '(0,s.jsx)', svc: 'Q', ph: 'X', setPh: '$', city: 'h.Z' },
+  { file: CHUNK50, J: '(0,s.jsx)', svc: 'Q', ph: 'X', setPh: '$', city: 'h.Z' },
   { file: 'server/chunks/916.js', J: 's.jsx', svc: 'z', ph: 'K', setPh: 'X', city: 'u.Z' },
 ];
 for (const F of FORMS) {
@@ -75,7 +77,7 @@ patch('server/app/api/places/search/route.js', [
 console.log('relocation form:\n  ' + done.join('\n  '));
 
 /* step labels no longer mention services */
-for (const f of ['static/chunks/50-13a8cbaeec2f91ec.js', 'server/chunks/916.js']) {
+for (const f of [CHUNK50, 'server/chunks/916.js']) {
   const fp = path.join(ROOT, f);
   const s = fs.readFileSync(fp, 'utf8');
   const n = s.split('"3. Services & Contact"').join('"3. Contact Info"').split('"Continue to Pet Details & Services"').join('"Continue to Pet Details"').split('"2. Pet & Services"').join('"2. Pet Details"');
@@ -83,7 +85,7 @@ for (const f of ['static/chunks/50-13a8cbaeec2f91ec.js', 'server/chunks/916.js']
 }
 
 /* pet type / name / breed / weight move to the first screen (above the Continue button) */
-for (const f of ['static/chunks/50-13a8cbaeec2f91ec.js', 'server/chunks/916.js']) {
+for (const f of [CHUNK50, 'server/chunks/916.js']) {
   const fp = path.join(ROOT, f);
   let s = fs.readFileSync(fp, 'utf8');
   if (s.includes('gpcPetStep1')) continue;
@@ -139,7 +141,7 @@ function endOfCall(s, from) {
   }
   throw new Error('unbalanced');
 }
-for (const f of ['static/chunks/50-13a8cbaeec2f91ec.js', 'server/chunks/916.js']) {
+for (const f of [CHUNK50, 'server/chunks/916.js']) {
   const fp = path.join(ROOT, f);
   let s = fs.readFileSync(fp, 'utf8');
   const st3 = s.indexOf('3===e&&');
@@ -175,7 +177,7 @@ for (const f of ['static/chunks/50-13a8cbaeec2f91ec.js', 'server/chunks/916.js']
 }
 
 /* moving INTO Dubai: rabies/titer and crate questions are not needed */
-for (const f of ['static/chunks/50-13a8cbaeec2f91ec.js', 'server/chunks/916.js']) {
+for (const f of [CHUNK50, 'server/chunks/916.js']) {
   const fp = path.join(ROOT, f);
   let s = fs.readFileSync(fp, 'utf8');
   if (s.includes('gpcHideTo')) continue;

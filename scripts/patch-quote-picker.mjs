@@ -2,6 +2,8 @@ import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
 
+const CHUNK50 = 'static/chunks/' + fs.readdirSync(path.join(path.dirname(fileURLToPath(import.meta.url)), '..', '.next', 'static', 'chunks')).find((f) => /^50-[0-9a-f]{16}[.]js$/.test(f)); // renamed by cache busting
+
 /*
  * /get-a-quote uses the same two-step service picker as the home page (photo + "Choose Your Pet Transport or Relocation Service",
  * then the matching form) instead of the old four-card wizard.
@@ -83,7 +85,7 @@ function adapt(text, newId, startHead) {
   if (i === -1) throw new Error('patch-quote-picker: manifest entry not found');
   const end = s.indexOf(']', i);
   if (!s.slice(i, end).includes('static/chunks/50-')) {
-    const extra = ',"50","static/chunks/50-13a8cbaeec2f91ec.js","879","static/chunks/879-1c4eb1423b71f4ad.js"';
+    const extra = ',"50","' + CHUNK50 + '","879","static/chunks/879-1c4eb1423b71f4ad.js"';
     s = s.slice(0, end) + extra + s.slice(end);
     fs.writeFileSync(Q_MANIFEST, s);
     changed.push('manifest');

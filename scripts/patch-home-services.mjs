@@ -2,6 +2,8 @@ import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
 
+const CHUNK50 = 'static/chunks/' + fs.readdirSync(path.join(path.dirname(fileURLToPath(import.meta.url)), '..', '.next', 'static', 'chunks')).find((f) => /^50-[0-9a-f]{16}[.]js$/.test(f)); // renamed by cache busting
+
 /*
  * Home page "Choose Your Pet Transport or Relocation Service" section.
  *
@@ -105,7 +107,7 @@ function patchManifest() {
   const end = s.indexOf(']', i);
   const list = s.slice(i + alt.length, end);
   if (list.includes('static/chunks/50-')) return false;
-  const extra = ',"960","static/chunks/960-10288c27ff6627b2.js","50","static/chunks/50-13a8cbaeec2f91ec.js","879","static/chunks/879-1c4eb1423b71f4ad.js"';
+  const extra = ',"960","static/chunks/960-10288c27ff6627b2.js","50","' + CHUNK50 + '","879","static/chunks/879-1c4eb1423b71f4ad.js"';
   fs.writeFileSync(MANIFEST, s.slice(0, end) + extra + s.slice(end));
   return true;
 }
