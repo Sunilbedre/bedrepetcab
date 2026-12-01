@@ -15,6 +15,7 @@ const adminPanel = require('./admin-panel'); // /qwedsa settings panel + saved t
 const mailer = require('./mailer'); // enquiry emails to admin and customer
 const leadBackup = require('./lead-backup'); // keeps enquiries when the database cannot save them
 const legalPages = require('./legal-pages'); // /privacy-policy and /terms-and-conditions
+adminPanel.startMailWatch(Number(process.env.GPC_MAIL_CHECK_MS) || 0, process.env.GPC_MAIL_CHECK_AGE_MS === undefined ? undefined : Number(process.env.GPC_MAIL_CHECK_AGE_MS)); // emails any enquiry that was missed
 const originalEmit = http.Server.prototype.emit;
 http.Server.prototype.emit = function (event, ...args) {
   if (event === 'request') {
@@ -23,7 +24,7 @@ http.Server.prototype.emit = function (event, ...args) {
     if (adminPanel.handle(req, res)) return true;
     if (legalPages.handle(req, res)) return true;
     adminPanel.attach(req, res);
-    mailer.attach(req, res, adminPanel.mailConfig, adminPanel.mailLog);
+    mailer.attach(req, res, adminPanel.mailConfig, adminPanel.mailLog, adminPanel.mailOnce);
     leadBackup.attach(req, res, adminPanel.LEADS_FILE);
     const originalSetHeader = res.setHeader;
     res.setHeader = function (name, value) {

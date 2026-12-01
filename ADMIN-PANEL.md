@@ -63,3 +63,7 @@ the app folder so these entries survive a redeploy.
   password first. Saving prices and changing status in the old dashboard do not work in this build.
 - Command line (`db:push`, `db:seed`) needs `GPC_DATABASE_URL`, see `.env.example`.
 - Local Windows: run `npx prisma generate` once so the database engine for Windows is present.
+
+- Safety net: every 30 seconds the server also emails any database enquiry from the last 24 hours that was not emailed yet.
+  Marker files in `<data folder>/mailed/` make sure each email is sent once. "Recent email activity" in the panel shows
+  each form received and each email sent or refused.

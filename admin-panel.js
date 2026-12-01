@@ -269,6 +269,51 @@ function mailLog(message) {
   } catch (e) { console.error('[mail] could not write the activity log: ' + e.message); }
 }
 
+/* ---------------------------------------------------------------- email safety net */
+
+/* marker files make sure each enquiry is emailed once, even across restarts or several server processes */
+const MAILED_DIR = path.join(dataDir.DIR, 'mailed');
+const tries = new Map();
+const marker = (ref) => path.join(MAILED_DIR, String(ref).replace(/[^A-Za-z0-9_-]/g, '_').slice(0, 80));
+const mailOnce = {
+  done: (ref) => fs.existsSync(marker(ref)),
+  claim(ref) {
+    try { fs.mkdirSync(MAILED_DIR, { recursive: true }); fs.writeFileSync(marker(ref), new Date().toISOString(), { flag: 'wx' }); return true; } catch (e) { return e.code !== 'EEXIST'; }
+  },
+  release(ref) {
+    const n = (tries.get(ref) || 0) + 1; tries.set(ref, n);
+    if (n < 3) { try { fs.unlinkSync(marker(ref)); } catch (e) { /* gone */ } }
+  },
+};
+
+/* Looks in the database for new enquiries that were not emailed yet (in case the request itself was missed). */
+let checking = false;
+async function checkNewEnquiries(minAgeMs) {
+  if (checking) return;
+  const cfg = mailConfig();
+  if (!cfg.ready) return;
+  checking = true;
+  try {
+    const sinceFile = path.join(dataDir.DIR, 'mail-since');
+    let since;
+    try { since = Number(fs.readFileSync(sinceFile, 'utf8')); } catch (e) { /* first run */ }
+    if (!since) { since = Date.now(); fs.mkdirSync(dataDir.DIR, { recursive: true }); fs.writeFileSync(sinceFile, String(since)); }
+    const where = { createdAt: { gte: new Date(Math.max(since, Date.now() - 24 * 3600 * 1000)), lte: new Date(Date.now() - minAgeMs) } };
+    const q = { where, orderBy: { createdAt: 'asc' }, take: 20 };
+    const found = (await db().taxiEnquiry.findMany(q)).map((d) => ['taxi', d])
+      .concat((await db().internationalEnquiry.findMany(q)).map((d) => ['relocation', d]));
+    for (const [form, d] of found) {
+      await mailer.notify(cfg, form, d, d.referenceId, true, d.referenceId, mailLog, mailOnce);
+    }
+  } catch (e) { console.error('[mail] check failed: ' + e.message); } finally { checking = false; }
+}
+function startMailWatch(everyMs, minAgeMs) {
+  const every = everyMs || 30000, age = minAgeMs === undefined ? 20000 : minAgeMs;
+  const run = () => checkNewEnquiries(age);
+  setTimeout(run, 3000).unref();
+  setInterval(run, every).unref();
+}
+
 /* ---------------------------------------------------------------- old /admin area */
 
 /* The compiled /admin pages and /api/admin/* have no real access check, so they ask for the panel login first
@@ -634,4 +679,4 @@ boot();
 })();
 </script></body></html>`;
 
-module.exports = { mailLog, guard, handle, attach, inject, snippets, mailConfig, LEADS_FILE, PANEL, _internals: { validate, makeHash, verifyPassword } };
+module.exports = { startMailWatch, mailOnce, mailLog, guard, handle, attach, inject, snippets, mailConfig, LEADS_FILE, PANEL, _internals: { validate, makeHash, verifyPassword } };

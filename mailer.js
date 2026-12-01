@@ -234,21 +234,25 @@ function allow(key, max) {
   return true;
 }
 
-async function notify(cfg, form, data, ref, saved, ip, log) {
+async function notify(cfg, form, data, ref, saved, ip, log, once) {
   if (!cfg.ready) {
     const why = !cfg.enabled ? '"Send emails" is switched off' : !cfg.user ? 'the SMTP username is not set' : !cfg.pass ? 'the SMTP password is not set' : 'the SMTP server is not set';
     log(`email not sent for ${ref || form}: ${why}`); return;
   }
-  if (!allow('ip:' + ip, 10)) { log('email not sent: too many submissions from one address'); return; }
-  const jobs = [];
+  let jobs = [];
   const email = clean(data.email, 254);
   if (isEmail(cfg.admin)) jobs.push(['admin', Object.assign(adminMail(form, data, ref, saved), { to: cfg.admin, replyTo: isEmail(email) ? email : undefined })]);
-  if (saved && cfg.sendClient && isEmail(email) && allow('to:' + email.toLowerCase(), 3)) {
-    jobs.push(['customer', Object.assign(customerMail(form, data, ref), { to: email, replyTo: isEmail(cfg.admin) ? cfg.admin : undefined })]);
-  }
+  if (saved && cfg.sendClient && isEmail(email)) jobs.push(['customer', Object.assign(customerMail(form, data, ref), { to: email, replyTo: isEmail(cfg.admin) ? cfg.admin : undefined })]);
+  // each email goes out once, whichever of the request hook and the safety net gets there first
+  const key = (who) => `${ref}-${who}`;
+  if (once && ref) jobs = jobs.filter(([who]) => !once.done(key(who)));
+  if (!jobs.length) return;
+  if (!allow('ip:' + ip, 10)) { log('email not sent: too many submissions from one address'); return; }
   for (const [who, msg] of jobs) {
+    if (once && ref && !once.claim(key(who))) continue;
+    if (who === 'customer' && !allow('to:' + email.toLowerCase(), 3)) { log(`customer email not sent for ${ref || form}: this address already received 3 in the last hour`); continue; }
     try { await send(cfg, msg); log(`${who} email sent for ${ref || form}`); }
-    catch (e) { log(`${who} email failed for ${ref || form}: ${e.message}`); }
+    catch (e) { log(`${who} email failed for ${ref || form}: ${e.message}`); if (once && ref) once.release(key(who)); }
   }
 }
 
@@ -259,7 +263,7 @@ const MAX = 64 * 1024;
 const toBuf = (c, enc) => (Buffer.isBuffer(c) ? c : c instanceof Uint8Array ? Buffer.from(c.buffer, c.byteOffset, c.byteLength) : Buffer.from(String(c), typeof enc === 'string' ? enc : 'utf8'));
 
 /* watches the two enquiry endpoints without changing them: copies the request and the reply, then emails */
-function attach(req, res, getConfig, log) {
+function attach(req, res, getConfig, log, once) {
   const say = log || ((m) => console.log('[mail] ' + m));
   if (req.method !== 'POST') return;
   const form = ROUTES[String(req.url || '').split('?')[0].replace(/\/$/, '')];
@@ -284,11 +288,12 @@ function attach(req, res, getConfig, log) {
       try { reply = JSON.parse(Buffer.concat(output).toString('utf8')); } catch (e) { /* not json */ }
       const saved = res.statusCode < 300 && reply.success === true;
       const lost = res.statusCode >= 500 && clean(data.customerName) && clean(data.phone);
+      say(`form received (${form}) ${clean(reply.referenceId, 40)}: reply ${res.statusCode}, ${saved ? 'saved' : 'not saved'}`);
       if (!saved && !lost) return;
       const ip = String(req.headers['x-forwarded-for'] || '').split(',')[0].trim() || (req.socket && req.socket.remoteAddress) || '?';
-      notify(getConfig(), form, data, clean(reply.referenceId, 40), saved, ip, say).catch((e) => say('email error: ' + e.message));
+      notify(getConfig(), form, data, clean(reply.referenceId, 40), saved, ip, say, once).catch((e) => say('email error: ' + e.message));
     } catch (e) { say('email skipped: ' + e.message); }
   });
 }
 
-module.exports = { attach, send, preview, customerMail, adminMail, isEmail };
+module.exports = { attach, notify, send, preview, customerMail, adminMail, isEmail };
