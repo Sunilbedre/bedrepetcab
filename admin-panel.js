@@ -257,6 +257,18 @@ async function enquiries() {
   return { taxiRequests, intlRequests };
 }
 
+/* ---------------------------------------------------------------- email activity (shown in the panel) */
+
+const MAIL_LOG = path.join(dataDir.DIR, 'mail-log.json');
+function readMailLog() { try { const l = JSON.parse(fs.readFileSync(MAIL_LOG, 'utf8')); return Array.isArray(l) ? l : []; } catch (e) { return []; } }
+function mailLog(message) {
+  console.log('[mail] ' + message);
+  try {
+    fs.mkdirSync(path.dirname(MAIL_LOG), { recursive: true });
+    fs.writeFileSync(MAIL_LOG, JSON.stringify([{ at: new Date().toISOString(), message: String(message).slice(0, 300) }].concat(readMailLog()).slice(0, 30)), { mode: 0o600 });
+  } catch (e) { console.error('[mail] could not write the activity log: ' + e.message); }
+}
+
 /* ---------------------------------------------------------------- old /admin area */
 
 /* The compiled /admin pages and /api/admin/* have no real access check, so they ask for the panel login first
@@ -398,6 +410,7 @@ async function api(req, res, route) {
     return json(res, 200, out);
   }
   if (route === '/mail' && method === 'GET') return json(res, 200, publicMail());
+  if (route === '/mail/log' && method === 'GET') return json(res, 200, { log: readMailLog() });
   if (route === '/mail' && method === 'PUT') {
     let b; try { b = await readBody(req); } catch (e) { return json(res, 400, { error: 'Bad request' }); }
     const { out, errors } = validateMail(b || {});
@@ -412,8 +425,9 @@ async function api(req, res, route) {
     if (!c.user || !c.pass) return json(res, 422, { error: 'Save the username and password first' });
     try {
       await mailer.send(c, { to, subject: 'Test email from your website', text: 'Email sending works.', html: mailer.preview('customer', 'taxi') });
+      mailLog('test email accepted by the mail server for ' + to);
       return json(res, 200, { ok: true });
-    } catch (e) { return json(res, 502, { error: e.message }); }
+    } catch (e) { mailLog('test email failed: ' + e.message); return json(res, 502, { error: e.message }); }
   }
   const pm = /^\/mail\/preview\/(admin|customer)-(taxi|relocation)$/.exec(route);
   if (pm && method === 'GET') {
@@ -592,6 +606,7 @@ function leadView(j){
   var c=$('#leadcard');c.innerHTML=html;c.style.display='block';
 }
 var MAIL=[['host','SMTP server','text'],['port','Port (587, 2525 or 25)','text'],['user','SMTP username','text'],['pass','SMTP password','password'],['from','Send from (address)','email'],['fromName','Sender name','text'],['admin','Admin copy goes to','email']];
+function mailActivity(){call('GET','/mail/log').then(function(r){var e=$('#mlog');if(!e||r.s!==200)return;e.innerHTML=r.j.log.length?r.j.log.map(function(x){return '<div style="padding:.25rem 0;border-top:1px solid var(--line)">'+h(new Date(x.at).toLocaleString())+' · '+h(x.message)+'</div>'}).join(''):'Nothing yet. Send a test or submit a form.'})}
 function mailView(m){
   var q=function(v){return h(v==null?'':String(v)).replace(/"/g,'&quot;')};
   var html='<h2>Email (SMTP)</h2><p class="d">Each booking or quote request sends one email to you and one to the customer.</p>'+
@@ -600,11 +615,13 @@ function mailView(m){
   '<div class="sw" style="margin-bottom:1rem"><input type="checkbox" id="mail_sendClient"'+(m.sendClient?' checked':'')+'><label for="mail_sendClient">Send a copy to the customer</label></div><div class="grid2">';
   MAIL.forEach(function(f){var pw=f[0]==='pass';html+='<div class="row"><label for="mail_'+f[0]+'">'+f[1]+'</label><input type="'+f[2]+'" id="mail_'+f[0]+'" value="'+(pw?'':q(m[f[0]]))+'"'+(pw?' autocomplete="new-password" placeholder="'+(m.passSet?'saved, leave blank to keep':'not set')+'"':' autocomplete="off"')+'><div class="msg" data-e="mail_'+f[0]+'"></div></div>'});
   html+='</div><button class="btn" id="msave">Save email settings</button><div class="row" style="margin-top:1.1rem"><label for="mtest">Send a test email to</label><input type="email" id="mtest" value="'+q(m.admin)+'"><div><button class="btn g" id="mtb">Send test</button></div><div class="meta" id="mtr"></div></div>'+
+  '<div class="row"><label>Recent email activity</label><div class="meta" id="mlog">Loading…</div></div>'+
   '<div class="row" style="margin:0"><label>Email templates</label><div>'+[['customer-taxi','Customer: pet taxi'],['customer-relocation','Customer: relocation'],['admin-taxi','Admin: pet taxi'],['admin-relocation','Admin: relocation']].map(function(p){return '<a href="'+API+'/mail/preview/'+p[0]+'" target="_blank" rel="noopener" style="display:inline-block;margin-right:1rem">'+p[1]+'</a>'}).join('')+'</div></div>';
   $('#mailcard').innerHTML=html;
+  mailActivity();
   $('#msave').onclick=function(){var o={enabled:$('#mail_enabled').checked,sendClient:$('#mail_sendClient').checked};MAIL.forEach(function(f){o[f[0]]=$('#mail_'+f[0]).value});
     call('PUT','/mail',o).then(function(r){if(r.s===200){mailView(r.j);toast('Email settings saved')}else if(r.s===401){loginView('Please sign in again')}else{showErrors(r.j.errors);toast(r.j.error||'Could not save',true)}})};
-  $('#mtb').onclick=function(){var b=$('#mtb');b.disabled=true;$('#mtr').textContent='Sending…';call('POST','/mail/test',{to:$('#mtest').value}).then(function(r){b.disabled=false;$('#mtr').textContent=r.s===200?'Test email sent. Check the inbox and spam folder.':(r.j.error||'Could not send')})};
+  $('#mtb').onclick=function(){var b=$('#mtb');b.disabled=true;$('#mtr').textContent='Sending…';call('POST','/mail/test',{to:$('#mtest').value}).then(function(r){b.disabled=false;mailActivity();$('#mtr').textContent=r.s===200?'Test email sent. Check the inbox and spam folder.':(r.j.error||'Could not send')})};
 }
 function collect(){var o={enabled:$('#enabled').checked};FIELDS.concat(VER).forEach(function(f){o[f[1]]=$('#'+f[1]).value.trim()});o.customHead=$('#customHead').value;o.customBodyEnd=$('#customBodyEnd').value;return o}
 function showErrors(errs){[].forEach.call(document.querySelectorAll('[data-e]'),function(e){var k=e.getAttribute('data-e'),i=document.getElementById(k);e.textContent=errs&&errs[k]||'';if(i)i.classList.toggle('bad',!!(errs&&errs[k]))});var first=errs&&Object.keys(errs)[0];if(first){var el=document.getElementById(first);if(el)el.scrollIntoView({block:'center'})}}
@@ -617,4 +634,4 @@ boot();
 })();
 </script></body></html>`;
 
-module.exports = { guard, handle, attach, inject, snippets, mailConfig, LEADS_FILE, PANEL, _internals: { validate, makeHash, verifyPassword } };
+module.exports = { mailLog, guard, handle, attach, inject, snippets, mailConfig, LEADS_FILE, PANEL, _internals: { validate, makeHash, verifyPassword } };

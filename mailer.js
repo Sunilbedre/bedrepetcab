@@ -235,7 +235,10 @@ function allow(key, max) {
 }
 
 async function notify(cfg, form, data, ref, saved, ip, log) {
-  if (!cfg.ready) { log('email not sent: SMTP is switched off or not set up'); return; }
+  if (!cfg.ready) {
+    const why = !cfg.enabled ? '"Send emails" is switched off' : !cfg.user ? 'the SMTP username is not set' : !cfg.pass ? 'the SMTP password is not set' : 'the SMTP server is not set';
+    log(`email not sent for ${ref || form}: ${why}`); return;
+  }
   if (!allow('ip:' + ip, 10)) { log('email not sent: too many submissions from one address'); return; }
   const jobs = [];
   const email = clean(data.email, 254);

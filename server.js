@@ -23,7 +23,7 @@ http.Server.prototype.emit = function (event, ...args) {
     if (adminPanel.handle(req, res)) return true;
     if (legalPages.handle(req, res)) return true;
     adminPanel.attach(req, res);
-    mailer.attach(req, res, adminPanel.mailConfig);
+    mailer.attach(req, res, adminPanel.mailConfig, adminPanel.mailLog);
     leadBackup.attach(req, res, adminPanel.LEADS_FILE);
     const originalSetHeader = res.setHeader;
     res.setHeader = function (name, value) {
