@@ -12,9 +12,9 @@
       "static/chunks/fd9d1056-b786a8bcb2eed776.js",
       "static/chunks/117-2ad76e4e11c07d98.js",
       "static/chunks/main-app-93da2258b4221bfe.js",
-      "static/css/80e8972890013bc4.css",
+      "static/css/8d1bdbe9e59528d8.css",
       "static/chunks/972-00e988e771933c19.js",
-      "static/chunks/app/layout-5b94d0c2823c41a1.js"
+      "static/chunks/app/layout-b4d89efd6843aa8f.js"
     ],
     "/admin/login/page": [
       "static/chunks/webpack-616e068a201ad621.js",
@@ -36,7 +36,7 @@
       "static/chunks/117-2ad76e4e11c07d98.js",
       "static/chunks/main-app-93da2258b4221bfe.js",
       "static/chunks/960-10288c27ff6627b2.js",
-      "static/chunks/50-55d11a26971ba996.js",
+      "static/chunks/50-482822adc92a0397.js",
       "static/chunks/app/destinations/[slug]/page-3262a72533cb8434.js"
     ],
     "/page": [
@@ -88,7 +88,7 @@
       "static/chunks/117-2ad76e4e11c07d98.js",
       "static/chunks/main-app-93da2258b4221bfe.js",
       "static/chunks/960-10288c27ff6627b2.js",
-      "static/chunks/50-55d11a26971ba996.js",
+      "static/chunks/50-482822adc92a0397.js",
       "static/chunks/app/international-pet-relocation/page-2baeffb38495d4a2.js"
     ],
     "/reviews/page": [
@@ -141,7 +141,7 @@
       "static/chunks/117-2ad76e4e11c07d98.js",
       "static/chunks/main-app-93da2258b4221bfe.js",
       "static/chunks/960-10288c27ff6627b2.js",
-      "static/chunks/50-55d11a26971ba996.js",
+      "static/chunks/50-482822adc92a0397.js",
       "static/chunks/app/international-pet-relocation/page-2baeffb38495d4a2.js"
     ],
     "/international-pet-relocation/to-dubai/page": [
@@ -150,7 +150,7 @@
       "static/chunks/117-2ad76e4e11c07d98.js",
       "static/chunks/main-app-93da2258b4221bfe.js",
       "static/chunks/960-10288c27ff6627b2.js",
-      "static/chunks/50-55d11a26971ba996.js",
+      "static/chunks/50-482822adc92a0397.js",
       "static/chunks/app/international-pet-relocation/page-2baeffb38495d4a2.js"
     ],
     "/gallery/page": [
