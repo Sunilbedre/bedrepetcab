@@ -173,7 +173,7 @@ function snippets(s) {
 }
 
 // the site's own scripts, added to every page (independent of the tracking switch)
-const SITE_SCRIPTS = '<script defer src="/gpc-top.js?v=1"></script>';
+const SITE_SCRIPTS = '<script defer src="/gpc-top.js?v=1"></script><script defer src="/gpc-phone.js?v=1"></script>';
 
 function inject(html) {
   const parts = snippets(load().settings);
