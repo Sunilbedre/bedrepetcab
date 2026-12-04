@@ -21,6 +21,8 @@ const targets = [
   ...fs.readdirSync(dirs.css).filter((f) => /^[0-9a-f]{16}\.css$/.test(f)).map((f) => ({ dir: dirs.css, file: f, re: /^([0-9a-f]{16})(\.css)$/ })),
   ...fs.readdirSync(dirs.app).filter((f) => /^layout-[0-9a-f]{16}\.js$/.test(f)).map((f) => ({ dir: dirs.app, file: f, re: /^(layout-)([0-9a-f]{16})(\.js)$/ })),
   ...fs.readdirSync(dirs.app).filter((f) => /^page-[0-9a-f]{16}\.js$/.test(f)).map((f) => ({ dir: dirs.app, file: f, re: /^(page-)([0-9a-f]{16})(\.js)$/ })),
+  // the taxi calculator chunk
+  ...fs.readdirSync(dirs.chunks).filter((f) => /^879-[0-9a-f]{16}\.js$/.test(f)).map((f) => ({ dir: dirs.chunks, file: f, re: /^(879-)([0-9a-f]{16})(\.js)$/ })),
   // the get-a-quote page chunk (service cards)
   ...fs.readdirSync(path.join(dirs.app, 'get-a-quote')).filter((f) => /^page-[0-9a-f]{16}\.js$/.test(f)).map((f) => ({ dir: path.join(dirs.app, 'get-a-quote'), file: f, re: /^(page-)([0-9a-f]{16})(\.js)$/ })),
 ];

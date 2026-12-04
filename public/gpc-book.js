@@ -4,6 +4,8 @@
 (function () {
   var WA_NUMBER = '971585036567';
   var STEPS = ['Ride', 'Details', 'You', 'Pet', 'Confirm'];
+  var PAY = false; // card payments switched on in the settings panel
+  try { fetch('/api/payments/config').then(function (r) { return r.json(); }).then(function (j) { PAY = !!(j && j.enabled); if (S && S.done) render(); }).catch(function () {}); } catch (e) { /* ignore */ }
   var AIRPORTS = [['DXB', 'Dubai International (DXB)'], ['DWC', 'Al Maktoum (DWC)'], ['AUH', 'Abu Dhabi (AUH)'], ['SHJ', 'Sharjah (SHJ)'], ['RKT', 'Ras Al Khaimah (RKT)'], ['FJR', 'Fujairah (FJR)']];
   var CITY_ROUTES = [['sharjah', 'Dubai ↔ Sharjah / Ajman'], ['abudhabi', 'Dubai ↔ Abu Dhabi / Al Ain'], ['hatta', 'Dubai ↔ Hatta']];
   var RIDES = [
@@ -128,7 +130,7 @@
   function stepDone() {
     var d = S.done, msg = 'Hello Global Pet Cab Dubai, I just sent a pet taxi booking request.\nReference: ' + d.ref + '\nPickup: ' + pickupText() + '\nDrop-off: ' + dropText() + '\nWhen: ' + when() + '\nPet: ' + S.petName + ' (' + S.species + ')' + (S.quote ? '\nEstimated price: ' + aed(S.quote.total) : '') + '\nName: ' + S.name;
     return '<div class="gb-done"><div class="tick">✓</div><h2>Booking request sent</h2><p>Your reference is <b>' + esc(d.ref) + '</b>. Our team will check driver availability and confirm with you on WhatsApp, with a secure payment link.</p>' +
-      '<a class="gb-btn wa" target="_blank" rel="noopener noreferrer" href="https://wa.me/' + WA_NUMBER + '?text=' + encodeURIComponent(msg) + '">Confirm on WhatsApp</a><button type="button" class="gb-btn ghost" data-act="again">Book another ride</button></div>';
+      (PAY ? '<a class="gb-btn" href="/pay/' + encodeURIComponent(d.ref) + '">Pay securely by card</a>' : '') + '<a class="gb-btn wa" target="_blank" rel="noopener noreferrer" href="https://wa.me/' + WA_NUMBER + '?text=' + encodeURIComponent(msg) + '">Confirm on WhatsApp</a><button type="button" class="gb-btn ghost" data-act="again">Book another ride</button></div>';
   }
 
   /* ---- quote panel ---- */
@@ -180,7 +182,7 @@
     var notes = ['Ride: ' + S.ride + (S.ride === 'airport' ? ' (' + S.airport + ', ' + (S.dir === 'to' ? 'to' : 'from') + ' airport)' : '') + (S.ride === 'city' ? ' (' + routeName(S.route) + ')' : ''), 'Travel: ' + S.mode, 'Vaccinated: ' + (S.vacc === 'yes' ? 'Yes' : 'No / not sure'), 'Size: ' + S.size, S.ride === 'airport' ? 'Crate: ' + S.crate + ', luggage: ' + S.luggage + ', passengers: ' + S.pax : '', S.trip === 'return' ? 'Extra waiting blocks: ' + S.waitBlocks : '', S.notes ? 'Notes: ' + S.notes : ''].filter(Boolean).join(' | ');
     fetch('/api/taxi/enquiry', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({
       pickupLocation: pickupText(), dropLocation: dropText(), tripType: S.trip === 'return' ? 'round_trip' : 'one_way', petType: S.species, numPets: S.pets, travelDate: S.date, pickupTime: S.time,
-      estimatedFare: q.total, breakdownJson: JSON.stringify(q), distanceKm: q.distanceKm || 0, customerName: S.name, phone: S.phone, whatsapp: S.phone, email: S.email, petName: S.petName, breed: S.breed,
+      estimatedFare: q.total, breakdownJson: JSON.stringify(Object.assign({}, q, { _req: quoteBody() })), distanceKm: q.distanceKm || 0, customerName: S.name, phone: S.phone, whatsapp: S.phone, email: S.email, petName: S.petName, breed: S.breed,
       crateAvailable: S.ride === 'airport' ? S.crate : 'No', notes: notes }) })
       .then(function (r) { return r.json(); })
       .then(function (j) { S.sending = false; if (j && j.success) { S.done = { ref: j.referenceId }; render(); window.scrollTo(0, 0); } else { S.err = (j && j.message) || 'Something went wrong. Please try again or message us on WhatsApp.'; render(); } })

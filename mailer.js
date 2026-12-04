@@ -78,7 +78,8 @@ function describe(form, d, safe) {
   return { label: 'pet relocation request', rows };
 }
 
-function customerMail(form, d, ref) {
+function customerMail(form, d, ref, opts) {
+  const payUrl = opts && opts.payUrl;
   const info = describe(form, d, true);
   const name = noLinks(clean(d.customerName, 60)) || 'there';
   const title = form === 'taxi' ? 'We received your pet taxi request' : 'We received your pet relocation request';
@@ -88,6 +89,7 @@ function customerMail(form, d, ref) {
   const intro = `Hello ${name}, thank you for choosing ${BRAND}. ${next}`;
   const rows = [['Reference', ref], ...info.rows];
   const buttons = [
+    ...(payUrl ? [['Pay securely online', payUrl, '#0b2545']] : []),
     ['Chat on WhatsApp', `https://wa.me/${WA}?text=${encodeURIComponent('Hello Global Pet Cab, my reference is ' + ref)}`, '#128c4a'],
     ['Visit our website', SITE, '#a86d14'],
   ];
@@ -98,7 +100,8 @@ function customerMail(form, d, ref) {
   };
 }
 
-function adminMail(form, d, ref, saved) {
+function adminMail(form, d, ref, saved, opts) {
+  const payUrl = opts && opts.payUrl;
   const info = describe(form, d, false);
   const name = clean(d.customerName, 80);
   const phone = clean(d.phone, 30);
@@ -107,7 +110,7 @@ function adminMail(form, d, ref, saved) {
   const title = `New ${info.label}`;
   const intro = saved ? `${name || 'A customer'} just submitted a ${info.label} on the website.`
     : `${name || 'A customer'} submitted a ${info.label}, but the website could NOT save it to the database. Please follow up from this email.`;
-  const rows = [['Reference', ref], ['Name', name], ['Phone', phone], ['WhatsApp', clean(d.whatsapp, 30)], ['Email', email], ...info.rows];
+  const rows = [['Reference', ref], ['Name', name], ['Phone', phone], ['WhatsApp', clean(d.whatsapp, 30)], ['Email', email], ...info.rows, ...(payUrl ? [['Payment link', payUrl]] : [])];
   const buttons = [];
   if (wa.length >= 8) buttons.push(['WhatsApp customer', `https://wa.me/${wa}`, '#128c4a']);
   if (phone.replace(/\D/g, '').length >= 8) buttons.push(['Call customer', `tel:+${phone.replace(/\D/g, '')}`, '#0b2545']);
@@ -241,8 +244,9 @@ async function notify(cfg, form, data, ref, saved, ip, log, once) {
   }
   let jobs = [];
   const email = clean(data.email, 254);
-  if (isEmail(cfg.admin)) jobs.push(['admin', Object.assign(adminMail(form, data, ref, saved), { to: cfg.admin, replyTo: isEmail(email) ? email : undefined })]);
-  if (saved && cfg.sendClient && isEmail(email)) jobs.push(['customer', Object.assign(customerMail(form, data, ref), { to: email, replyTo: isEmail(cfg.admin) ? cfg.admin : undefined })]);
+  const payUrl = form === 'taxi' && cfg.payOnline && ref ? `${SITE}/pay/${ref}` : undefined;
+  if (isEmail(cfg.admin)) jobs.push(['admin', Object.assign(adminMail(form, data, ref, saved, { payUrl }), { to: cfg.admin, replyTo: isEmail(email) ? email : undefined })]);
+  if (saved && cfg.sendClient && isEmail(email)) jobs.push(['customer', Object.assign(customerMail(form, data, ref, { payUrl }), { to: email, replyTo: isEmail(cfg.admin) ? cfg.admin : undefined })]);
   // each email goes out once, whichever of the request hook and the safety net gets there first
   const key = (who) => `${ref}-${who}`;
   if (once && ref) jobs = jobs.filter(([who]) => !once.done(key(who)));
@@ -296,4 +300,41 @@ function attach(req, res, getConfig, log, once) {
   });
 }
 
-module.exports = { attach, notify, send, preview, customerMail, adminMail, isEmail };
+/* payment received: one email to the admin and one to the customer */
+function paymentMails(d, ref, amount, currency) {
+  const money = `${currency} ${Number(amount).toFixed(2).replace(/\.00$/, '')}`;
+  const rows = [['Reference', ref], ['Amount paid', money], ['Pick-up', clean(d.pickupLocation)], ['Drop-off', clean(d.dropLocation)], ['Date', [clean(d.travelDate, 40), clean(d.pickupTime, 20)].filter(Boolean).join(' at ')]];
+  const name = noLinks(clean(d.customerName, 60)) || 'there';
+  const cTitle = 'Payment received';
+  const cIntro = `Hello ${name}, thank you. We have received your payment for pet taxi booking ${ref}. Our team will confirm driver availability with you on WhatsApp.`;
+  const cBtn = [['Chat on WhatsApp', `https://wa.me/${WA}?text=${encodeURIComponent('Hello Global Pet Cab, I paid for booking ' + ref)}`, '#128c4a']];
+  const aTitle = 'Pet taxi payment received';
+  const phone = clean(d.phone, 30), email = clean(d.email, 254);
+  const aRows = [...rows.slice(0, 2), ['Name', clean(d.customerName, 80)], ['Phone', phone], ['Email', email], ...rows.slice(2)];
+  const aIntro = `${clean(d.customerName, 80) || 'A customer'} paid ${money} online for booking ${ref}. Please confirm the driver with the customer.`;
+  const aBtn = [];
+  const wa = (clean(d.whatsapp, 30) || phone).replace(/\D/g, '');
+  if (wa.length >= 8) aBtn.push(['WhatsApp customer', `https://wa.me/${wa}`, '#128c4a']);
+  if (isEmail(email)) aBtn.push(['Email customer', `mailto:${email}`, '#a86d14']);
+  return {
+    customer: { subject: `Payment received for booking ${ref}`, html: layout(cTitle, esc(cIntro), rows, cBtn, ''), text: textOf(cTitle, cIntro, rows, cBtn) },
+    admin: { subject: `[PAID] ${money} pet taxi ${ref}`, html: layout(aTitle, esc(aIntro), aRows, aBtn, ''), text: textOf(aTitle, aIntro, aRows, aBtn) },
+  };
+}
+async function notifyPaid(cfg, d, ref, amount, currency, log, once) {
+  if (!cfg.ready) { log(`payment email not sent for ${ref}: email is not set up`); return; }
+  const m = paymentMails(d, ref, amount, currency);
+  const email = clean(d.email, 254);
+  const jobs = [];
+  if (isEmail(cfg.admin)) jobs.push(['admin', Object.assign(m.admin, { to: cfg.admin, replyTo: isEmail(email) ? email : undefined })]);
+  if (cfg.sendClient && isEmail(email)) jobs.push(['customer', Object.assign(m.customer, { to: email, replyTo: isEmail(cfg.admin) ? cfg.admin : undefined })]);
+  for (const [who, msg] of jobs) {
+    const key = `pay-${ref}-${who}`;
+    if (once && once.done(key)) continue;
+    if (once && !once.claim(key)) continue;
+    try { await send(cfg, msg); log(`payment ${who} email sent for ${ref}`); }
+    catch (e) { log(`payment ${who} email failed for ${ref}: ${e.message}`); if (once) once.release(key); }
+  }
+}
+
+module.exports = { notifyPaid, paymentMails, attach, notify, send, preview, customerMail, adminMail, isEmail };

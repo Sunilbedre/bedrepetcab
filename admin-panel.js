@@ -24,6 +24,7 @@ const path = require('path');
 const mailer = require('./mailer');
 const leadBackup = require('./lead-backup');
 const dataDir = require('./data-dir');
+const payments = require('./payments');
 
 const PANEL = ('/' + String(process.env.GPC_ADMIN_PATH || 'qwedsa').replace(/^\/+|\/+$/g, '')).toLowerCase();
 const SETTINGS_FILE = dataDir.SETTINGS_FILE;
@@ -73,14 +74,15 @@ function load() {
   const f = readFile();
   const s = Object.assign({}, DEFAULTS);
   for (const k of Object.keys(DEFAULTS)) if (f.settings && f.settings[k] !== undefined) s[k] = f.settings[k];
-  cache = { settings: s, auth: f.auth || null, mail: f.mail || {}, updatedAt: f.updatedAt || null, mt };
+  cache = { settings: s, auth: f.auth || null, mail: f.mail || {}, stripe: f.stripe || {}, updatedAt: f.updatedAt || null, mt };
   return cache;
 }
-function persist(settings, auth, mail) {
+function persist(settings, auth, mail, stripe) {
+  if (stripe === undefined) stripe = load().stripe; // keep the saved payment settings
   if (mail === undefined) mail = load().mail; // keep the saved email settings
   const dir = path.dirname(SETTINGS_FILE);
   fs.mkdirSync(dir, { recursive: true });
-  const body = JSON.stringify({ settings, auth: auth || null, mail, updatedAt: new Date().toISOString() }, null, 2);
+  const body = JSON.stringify({ settings, auth: auth || null, mail, stripe, updatedAt: new Date().toISOString() }, null, 2);
   if (fs.existsSync(SETTINGS_FILE)) { try { fs.copyFileSync(SETTINGS_FILE, SETTINGS_FILE + '.bak'); } catch (e) { /* ignore */ } }
   const tmp = SETTINGS_FILE + '.tmp';
   fs.writeFileSync(tmp, body, { mode: 0o600 });
@@ -120,6 +122,7 @@ function mailConfig() {
     admin: pick('admin', 'MAIL_ADMIN', 'info@globalpetcab.ae'),
   };
   c.ready = c.enabled && !!(c.host && c.user && c.pass);
+  c.payOnline = stripeConfig().ready;
   return c;
 }
 const publicMail = () => { const c = mailConfig(); const o = Object.assign({}, c, { passSet: !!c.pass }); delete o.pass; return o; };
@@ -176,7 +179,7 @@ function snippets(s) {
 }
 
 // the site's own scripts, added to every page (independent of the tracking switch)
-const SITE_SCRIPTS = '<script defer src="/gpc-top.js?v=1"></script><script defer src="/gpc-phone.js?v=1"></script>';
+const SITE_SCRIPTS = '<script defer src="/gpc-top.js?v=1"></script><script defer src="/gpc-phone.js?v=1"></script><script>fetch("/api/payments/config").then(function(r){return r.json()}).then(function(j){window.__gpcPay=!!(j&&j.enabled)}).catch(function(){})</script>';
 
 function inject(html) {
   const parts = snippets(load().settings);
@@ -256,6 +259,34 @@ async function enquiries() {
   const [taxiRequests, intlRequests] = await Promise.all([db().taxiEnquiry.findMany(q), db().internationalEnquiry.findMany(q)]);
   return { taxiRequests, intlRequests };
 }
+
+/* ---------------------------------------------------------------- stripe settings */
+
+function stripeConfig() {
+  const s = load().stripe || {};
+  const secretKey = s.secretKey || process.env.STRIPE_SECRET_KEY || '';
+  const webhookSecret = s.webhookSecret || process.env.STRIPE_WEBHOOK_SECRET || '';
+  const enabled = s.enabled !== false;
+  return { enabled, secretKey, webhookSecret, ready: enabled && /^(sk|rk)_(test|live)_[A-Za-z0-9]{20,}$/.test(secretKey) };
+}
+function publicStripe() {
+  const c = stripeConfig();
+  return { enabled: c.enabled, ready: c.ready, keySet: !!c.secretKey, mode: /_live_/.test(c.secretKey) ? 'live' : /_test_/.test(c.secretKey) ? 'test' : '', keyHint: c.secretKey ? '…' + c.secretKey.slice(-4) : '', webhookSet: !!c.webhookSecret };
+}
+function validateStripe(b) {
+  const errors = {};
+  const old = load().stripe || {};
+  const key = String(b.secretKey || '').trim(), wh = String(b.webhookSecret || '').trim();
+  if (key && !/^(sk|rk)_(test|live)_[A-Za-z0-9]{20,}$/.test(key)) errors.stripe_secretKey = 'Paste the secret key that starts with sk_test_ or sk_live_';
+  if (wh && !/^whsec_[A-Za-z0-9]{16,}$/.test(wh)) errors.stripe_webhookSecret = 'The signing secret starts with whsec_';
+  return { out: { enabled: b.enabled !== false, secretKey: key || old.secretKey || '', webhookSecret: wh || old.webhookSecret || '' }, errors };
+}
+payments.init({
+  stripe: stripeConfig,
+  db: () => db(),
+  dir: dataDir.DIR,
+  onPaid: (enq, amount, currency, ref) => mailer.notifyPaid(mailConfig(), enq, ref, amount, currency, mailLog, mailOnce),
+});
 
 /* ---------------------------------------------------------------- email activity (shown in the panel) */
 
@@ -456,6 +487,22 @@ async function api(req, res, route) {
   }
   if (route === '/mail' && method === 'GET') return json(res, 200, publicMail());
   if (route === '/mail/log' && method === 'GET') return json(res, 200, { log: readMailLog() });
+  if (route === '/stripe' && method === 'GET') return json(res, 200, publicStripe());
+  if (route === '/stripe' && method === 'PUT') {
+    let b; try { b = await readBody(req); } catch (e) { return json(res, 400, { error: 'Bad request' }); }
+    const { out, errors } = validateStripe(b || {});
+    if (Object.keys(errors).length) return json(res, 422, { error: 'Please fix the highlighted fields', errors });
+    try { persist(load().settings, load().auth, undefined, out); } catch (e) { return json(res, 500, { error: 'Could not save the payment settings' }); }
+    return json(res, 200, publicStripe());
+  }
+  if (route === '/stripe/test' && method === 'POST') {
+    if (!stripeConfig().secretKey) return json(res, 422, { error: 'Save the secret key first' });
+    try {
+      const a = await payments.stripe('GET', '/v1/account');
+      return json(res, 200, { ok: true, account: (a.settings && a.settings.dashboard && a.settings.dashboard.display_name) || (a.business_profile && a.business_profile.name) || a.id, mode: /_live_/.test(stripeConfig().secretKey) ? 'live' : 'test', country: a.country, currency: a.default_currency });
+    } catch (e) { return json(res, 502, { error: e.message }); }
+  }
+  if (route === '/stripe/payments' && method === 'GET') return json(res, 200, { payments: payments.listPayments(30) });
   if (route === '/mail' && method === 'PUT') {
     let b; try { b = await readBody(req); } catch (e) { return json(res, 400, { error: 'Bad request' }); }
     const { out, errors } = validateMail(b || {});
@@ -629,6 +676,7 @@ function dashView(){
   '<div class="row"><label for="customHead">In the head (top of every page)</label><textarea id="customHead" spellcheck="false" placeholder="&lt;script&gt;...&lt;/script&gt;">'+h(s.customHead||'')+'</textarea><div class="msg" data-e="customHead"></div></div>'+
   '<div class="row"><label for="customBodyEnd">At the end of the body</label><textarea id="customBodyEnd" spellcheck="false" placeholder="&lt;script&gt;...&lt;/script&gt;">'+h(s.customBodyEnd||'')+'</textarea><div class="msg" data-e="customBodyEnd"></div></div></div>';
   html+='<div class="card" id="leadcard" style="display:none"></div>';
+  html+='<div class="card" id="paycard"><h2>Card payments (Stripe)</h2><p class="d">Loading…</p></div>';
   html+='<div class="card" id="mailcard"><h2>Email (SMTP)</h2><p class="d">Loading…</p></div>';
   html+='<div class="card"><h2>Account</h2><p class="d">Change the login name or password. You will be signed out afterwards.</p><div class="grid2"><div class="row"><label for="cu">Login name</label><input type="text" id="cu" value="'+h(user)+'" autocomplete="off"></div><div class="row"><label for="cc">Current password</label><input type="password" id="cc" autocomplete="current-password"></div></div><div class="row"><label for="cn">New password (10+ characters)</label><input type="password" id="cn" autocomplete="new-password"></div><button class="btn g" id="cp">Change login</button></div>';
   html+='<p class="meta">Settings are stored in the file <b>'+h(S.file)+'</b> on the server. Keep a copy using Download backup.</p></div>';
@@ -638,6 +686,7 @@ function dashView(){
   $('#sv').onclick=save;$('#pv').onclick=preview;$('#bk').onclick=backup;$('#cp').onclick=changePw;$('#mc').onclick=function(){$('#md').style.display='none'};
   call('GET','/mail').then(function(r){if(r.s===200)mailView(r.j)});
   call('GET','/leads').then(function(r){if(r.s===200)leadView(r.j)});
+  call('GET','/stripe').then(function(r){if(r.s===200)payView(r.j)});
 }
 function leadView(j){
   var skip={id:1,breakdownJson:1,servicesJson:1,createdAt:1,updatedAt:1,referenceId:1};
@@ -649,6 +698,21 @@ function leadView(j){
   if(j.leads.length)html+='<p class="hint">'+j.leads.length+' enquiries could not be saved to the database and were kept in the backup file. Please follow up with them.</p>'+items(j.leads);
   html+='<p class="d" style="margin-top:.8rem">'+(j.saved.length?'Latest '+j.saved.length+' from the database.':'No enquiries in the database yet.')+'</p>'+items(j.saved);
   var c=$('#leadcard');c.innerHTML=html;c.style.display='block';
+}
+function payView(p){
+  var q=function(v){return h(v==null?'':String(v)).replace(/"/g,'&quot;')};
+  var html='<h2>Card payments (Stripe)</h2><p class="d">Customers can pay for a pet taxi booking by card on a Stripe page. The price is always worked out by the server.</p>'+
+  '<p class="hint">'+(p.ready?'Card payments are on'+(p.mode==='live'?' (LIVE mode: real money).':' (TEST mode: no real money).'):'Card payments are off. Save a Stripe secret key to turn them on.')+'</p>'+
+  '<div class="sw" style="margin-bottom:1rem"><input type="checkbox" id="st_enabled"'+(p.enabled?' checked':'')+'><label for="st_enabled">Accept card payments</label></div><div class="grid2">'+
+  '<div class="row"><label for="st_secretKey">Stripe secret key</label><input type="password" id="st_secretKey" autocomplete="new-password" placeholder="'+(p.keySet?'saved ('+q(p.mode)+' key '+q(p.keyHint)+'), leave blank to keep':'sk_test_… or sk_live_…')+'"><div class="msg" data-e="stripe_secretKey"></div></div>'+
+  '<div class="row"><label for="st_webhookSecret">Webhook signing secret</label><input type="password" id="st_webhookSecret" autocomplete="new-password" placeholder="'+(p.webhookSet?'saved, leave blank to keep':'whsec_…')+'"><div class="msg" data-e="stripe_webhookSecret"></div></div></div>'+
+  '<p class="meta">In Stripe, Developers, Webhooks, add this address and tick checkout.session.completed:<br><b>'+h(location.origin)+'/api/stripe/webhook</b></p>'+
+  '<div style="margin-top:.8rem"><button class="btn" id="stsave">Save payment settings</button> <button class="btn g" id="sttest">Test connection</button></div><div class="meta" id="stres" style="margin-top:.5rem"></div>'+
+  '<div class="row" style="margin-top:1rem"><label>Recent payments</label><div class="meta" id="stlist">Loading…</div></div>';
+  $('#paycard').innerHTML=html;
+  $('#stsave').onclick=function(){call('PUT','/stripe',{enabled:$('#st_enabled').checked,secretKey:$('#st_secretKey').value,webhookSecret:$('#st_webhookSecret').value}).then(function(r){if(r.s===200){payView(r.j);toast('Payment settings saved')}else{showErrors(r.j.errors);toast(r.j.error||'Could not save',true)}})};
+  $('#sttest').onclick=function(){$('#stres').textContent='Checking…';call('POST','/stripe/test').then(function(r){$('#stres').textContent=r.s===200?'Connected to Stripe: '+(r.j.account||'')+' ('+r.j.mode+' mode, '+String(r.j.currency||'').toUpperCase()+')':(r.j.error||'Could not connect')})};
+  call('GET','/stripe/payments').then(function(r){var e=$('#stlist');if(!e||r.s!==200)return;e.innerHTML=r.j.payments.length?r.j.payments.map(function(x){return '<div style="padding:.25rem 0;border-top:1px solid var(--line)">'+h(new Date(x.paidAt).toLocaleString())+' · <b>'+h(x.currency+' '+x.amount)+'</b> · '+h(x.referenceId)+' · '+h(x.customer||'')+' · '+h(x.mode)+'</div>'}).join(''):'No payments yet.'});
 }
 var MAIL=[['host','SMTP server','text'],['port','Port (587, 2525 or 25)','text'],['user','SMTP username','text'],['pass','SMTP password','password'],['from','Send from (address)','email'],['fromName','Sender name','text'],['admin','Admin copy goes to','email']];
 function mailActivity(){call('GET','/mail/log').then(function(r){var e=$('#mlog');if(!e||r.s!==200)return;e.innerHTML=r.j.log.length?r.j.log.map(function(x){return '<div style="padding:.25rem 0;border-top:1px solid var(--line)">'+h(new Date(x.at).toLocaleString())+' · '+h(x.message)+'</div>'}).join(''):'Nothing yet. Send a test or submit a form.'})}
@@ -679,4 +743,4 @@ boot();
 })();
 </script></body></html>`;
 
-module.exports = { startMailWatch, mailOnce, mailLog, guard, handle, attach, inject, snippets, mailConfig, LEADS_FILE, PANEL, _internals: { validate, makeHash, verifyPassword } };
+module.exports = { payHandle: (req, res) => payments.handle(req, res), paySetServer: (s) => payments.setServer(s), startMailWatch, mailOnce, mailLog, guard, handle, attach, inject, snippets, mailConfig, LEADS_FILE, PANEL, _internals: { validate, makeHash, verifyPassword } };

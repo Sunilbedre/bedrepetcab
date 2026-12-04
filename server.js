@@ -21,6 +21,8 @@ http.Server.prototype.emit = function (event, ...args) {
   if (event === 'request') {
     const [req, res] = args;
     if (adminPanel.guard(req, res)) return true; // old /admin pages and data need the panel login
+    adminPanel.paySetServer(this);
+    if (adminPanel.payHandle(req, res)) return true; // card payment pages and Stripe webhook
     if (adminPanel.handle(req, res)) return true;
     if (legalPages.handle(req, res)) return true;
     adminPanel.attach(req, res);

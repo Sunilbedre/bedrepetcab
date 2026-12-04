@@ -67,3 +67,18 @@ the app folder so these entries survive a redeploy.
 - Safety net: every 30 seconds the server also emails any database enquiry from the last 24 hours that was not emailed yet.
   Marker files in `<data folder>/mailed/` make sure each email is sent once. "Recent email activity" in the panel shows
   each form received and each email sent or refused.
+
+## Card payments for pet taxi bookings (`payments.js`, Stripe Checkout)
+
+1. In `/qwedsa` open **Card payments (Stripe)**, paste the Stripe **secret key** (`sk_test_...` to try, `sk_live_...` for real money),
+   tick **Accept card payments**, Save, then **Test connection**. The key is stored on the server only and is never shown again.
+   (Or set `STRIPE_SECRET_KEY` / `STRIPE_WEBHOOK_SECRET` as environment variables.) Never put keys in the code or in git.
+2. In Stripe (Developers > Webhooks) add `https://globalpetcab.ae/api/stripe/webhook`, event `checkout.session.completed`,
+   and paste its signing secret (`whsec_...`) in the same panel card.
+3. Customers get a **Pay securely by card** button after sending a taxi booking, and a pay link in their confirmation email.
+   The team can send `https://globalpetcab.ae/pay/<reference>` on WhatsApp for any booking.
+
+- The amount is worked out on the server by pricing the stored booking again; the browser never says what to charge.
+- Card details are entered on Stripe's page only. A payment is recorded once (marker in `<data folder>/paid/`, list in
+  `payments.jsonl`, shown in the panel), the booking status becomes `Paid` and the admin and customer get an email.
+- Try it in test mode with card `4242 4242 4242 4242`, any future date, any CVC.
