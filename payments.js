@@ -79,18 +79,39 @@ async function stripe(method, endpoint, form, extraHeaders) {
 
 /* ---------------------------------------------------------------- pricing (server side) */
 
-function callQuote(body) {
+/* The payment page prices a booking by asking this server's own /api/taxi/quote. It must connect to the address the server really listens on:
+ * a host may start it bound to one network address (HOSTNAME=...) or a socket, where 127.0.0.1 is refused. Try the real address first, then loopback. */
+function quoteVia(opts, data) {
   return new Promise((resolve, reject) => {
-    const addr = server && server.address();
-    if (!addr) return reject(new Error('server address unknown'));
-    const opts = typeof addr === 'string' ? { socketPath: addr } : { host: '127.0.0.1', port: addr.port };
-    const data = Buffer.from(JSON.stringify(body));
-    const q = http.request(Object.assign(opts, { path: '/api/taxi/quote', method: 'POST', headers: { 'Content-Type': 'application/json', 'Content-Length': data.length, 'Accept-Encoding': 'identity' } }), (r) => {
+    const q = http.request(Object.assign({}, opts, { path: '/api/taxi/quote', method: 'POST', headers: { 'Content-Type': 'application/json', 'Content-Length': data.length, 'Accept-Encoding': 'identity' } }), (r) => {
       const c = []; r.on('data', (d) => c.push(d));
-      r.on('end', () => { try { const j = JSON.parse(Buffer.concat(c).toString('utf8')); j && j.success && j.quote ? resolve(j.quote) : reject(new Error((j && j.message) || 'no quote')); } catch (e) { reject(e); } });
+      r.on('end', () => { try { const j = JSON.parse(Buffer.concat(c).toString('utf8')); j && j.success && j.quote ? resolve(j.quote) : reject(Object.assign(new Error((j && j.message) || 'no quote'), { answered: true })); } catch (e) { reject(e); } });
     });
     q.on('error', reject); q.setTimeout(20000, () => q.destroy(new Error('quote timeout'))); q.end(data);
   });
+}
+async function callQuote(body) {
+  const addr = server && server.address();
+  const data = Buffer.from(JSON.stringify(body));
+  const targets = [];
+  if (typeof addr === 'string') targets.push({ socketPath: addr });
+  else if (addr && addr.port) {
+    const bound = addr.address && !['::', '0.0.0.0', ''].includes(addr.address) ? addr.address : null;
+    if (bound) targets.push({ host: bound, port: addr.port });
+    targets.push({ host: '127.0.0.1', port: addr.port }, { host: '::1', port: addr.port });
+  }
+  const envPort = parseInt(process.env.PORT, 10);
+  if (envPort && !targets.some((t) => t.port === envPort)) targets.push({ host: '127.0.0.1', port: envPort });
+  if (!targets.length) throw new Error('server address unknown');
+  const tried = [];
+  for (const t of targets) {
+    try { return await quoteVia(t, data); }
+    catch (e) {
+      if (e.answered) throw e; // the pricing service answered: that is the real reason, do not try other addresses
+      tried.push((t.socketPath || (t.host + ':' + t.port)) + ' ' + (e.code || e.message));
+    }
+  }
+  throw new Error('could not reach the pricing service (' + tried.join('; ') + ')');
 }
 
 /* the price of a stored booking, from the booking's own route; never from what the browser says */
