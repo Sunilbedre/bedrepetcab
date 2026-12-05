@@ -5,7 +5,7 @@
   var WA_NUMBER = '971585036567';
   var STEPS = ['Ride', 'Details', 'You', 'Pet', 'Confirm'];
   var PAY = false; // card payments switched on in the settings panel
-  try { fetch('/api/payments/config').then(function (r) { return r.json(); }).then(function (j) { PAY = !!(j && j.enabled); if (S && S.done) render(); }).catch(function () {}); } catch (e) { /* ignore */ }
+  try { fetch('/api/payments/config').then(function (r) { return r.json(); }).then(function (j) { PAY = !!(j && j.enabled); if (S && (S.done || S.step === 4)) render(); }).catch(function () {}); } catch (e) { /* ignore */ }
   var AIRPORTS = [['DXB', 'Dubai International (DXB)'], ['DWC', 'Al Maktoum (DWC)'], ['AUH', 'Abu Dhabi (AUH)'], ['SHJ', 'Sharjah (SHJ)'], ['RKT', 'Ras Al Khaimah (RKT)'], ['FJR', 'Fujairah (FJR)']];
   var CITY_ROUTES = [['sharjah', 'Dubai ↔ Sharjah / Ajman'], ['abudhabi', 'Dubai ↔ Abu Dhabi / Al Ain'], ['hatta', 'Dubai ↔ Hatta']];
   var RIDES = [
@@ -125,7 +125,7 @@
     var rows = [['Ride', (RIDES.filter(function (r) { return r.id === S.ride; })[0] || {}).title + (S.ride === 'city' ? ' · ' + routeName(S.route) : '') + ' · ' + (S.trip === 'return' ? 'Return' : 'One way')], ['Pickup', pickupText()], ['Drop-off', dropText()], ['When', when()], ['Pet', S.petName + ' (' + S.species + (S.breed ? ', ' + S.breed : '') + ', ' + S.size + ')' + (S.pets > 1 ? ' + ' + (S.pets - 1) + ' more' : '')], ['Travel', S.mode + ' · ' + (S.vacc === 'yes' ? 'vaccinated' : 'not vaccinated / not sure')], ['Contact', S.name + ' · ' + S.phone]];
     if (S.ride === 'airport') rows.push(['Airport details', S.crate + ' · ' + S.luggage + ' luggage · ' + S.pax + ' passenger(s)']);
     return '<h2>Review and confirm</h2><dl class="gb-sum">' + rows.map(function (r) { return '<div><dt>' + r[0] + '</dt><dd>' + esc(r[1]) + '</dd></div>'; }).join('') + '</dl>' +
-      '<label class="gb-terms"><input type="checkbox" id="terms" data-k="terms"' + (S.terms ? ' checked' : '') + '> I confirm the details are correct and agree to the booking terms. The team will confirm availability on WhatsApp and send a payment link.</label>';
+      '<label class="gb-terms"><input type="checkbox" id="terms" data-k="terms"' + (S.terms ? ' checked' : '') + '> I confirm the details are correct and agree to the booking terms. ' + (PAY ? 'You will pay securely by card on the next page; the team then confirms your driver on WhatsApp.' : 'The team will confirm availability on WhatsApp and send a payment link.') + '</label>';
   }
   function stepDone() {
     var d = S.done, msg = 'Hello Global Pet Cab Dubai, I just sent a pet taxi booking request.\nReference: ' + d.ref + '\nPickup: ' + pickupText() + '\nDrop-off: ' + dropText() + '\nWhen: ' + when() + '\nPet: ' + S.petName + ' (' + S.species + ')' + (S.quote ? '\nEstimated price: ' + aed(S.quote.total) : '') + '\nName: ' + S.name;
@@ -155,7 +155,7 @@
     var last = S.step === 4;
     root.innerHTML = '<div class="gb-grid"><div class="gb-card">' + stepper() + '<div class="gb-body">' + body + '</div>' + (S.err ? '<p class="gb-err" role="alert">' + esc(S.err) + '</p>' : '') +
       '<div class="gb-nav">' + (S.step ? '<button type="button" class="gb-btn ghost" data-act="back">← Back</button>' : '<span></span>') +
-      (S.step === 0 ? '' : '<button type="button" class="gb-btn" data-act="next"' + (S.sending ? ' disabled' : '') + '>' + (last ? (S.sending ? 'Sending…' : 'Send booking request') : S.step === 3 ? 'Review booking →' : 'Continue →') + '</button>') + '</div></div>' +
+      (S.step === 0 ? '' : '<button type="button" class="gb-btn" data-act="next"' + (S.sending ? ' disabled' : '') + '>' + (last ? (S.sending ? (PAY ? 'Opening payment…' : 'Sending…') : (PAY ? 'Continue to payment' : 'Send booking request')) : S.step === 3 ? 'Review booking →' : 'Continue →') + '</button>') + '</div></div>' +
       '<aside class="gb-side"><div class="gb-quote" id="gb-quote">' + quoteHtml() + '</div></aside></div>' +
       (S.step > 0 ? '<div class="gb-mbar"><span>Total</span><b id="gb-mtotal">' + (S.quote ? aed(S.quote.total) : 'See price') + '</b></div>' : '');
   }
@@ -185,7 +185,7 @@
       estimatedFare: q.total, breakdownJson: JSON.stringify(Object.assign({}, q, { _req: quoteBody() })), distanceKm: q.distanceKm || 0, customerName: S.name, phone: S.phone, whatsapp: S.phone, email: S.email, petName: S.petName, breed: S.breed,
       crateAvailable: S.ride === 'airport' ? S.crate : 'No', notes: notes }) })
       .then(function (r) { return r.json(); })
-      .then(function (j) { S.sending = false; if (j && j.success) { S.done = { ref: j.referenceId }; render(); window.scrollTo(0, 0); } else { S.err = (j && j.message) || 'Something went wrong. Please try again or message us on WhatsApp.'; render(); } })
+      .then(function (j) { S.sending = false; if (j && j.success && PAY) { S.sending = true; window.location.href = '/pay/' + encodeURIComponent(j.referenceId); return; } if (j && j.success) { S.done = { ref: j.referenceId }; render(); window.scrollTo(0, 0); } else { S.err = (j && j.message) || 'Something went wrong. Please try again or message us on WhatsApp.'; render(); } })
       .catch(function () { S.sending = false; S.err = 'We could not send your request. Please check your connection and try again.'; render(); });
   }
 
