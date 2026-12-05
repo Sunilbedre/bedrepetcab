@@ -90,6 +90,17 @@ function quoteVia(opts, data) {
     q.on('error', reject); q.setTimeout(20000, () => q.destroy(new Error('quote timeout'))); q.end(data);
   });
 }
+/* Preferred route: call the pricing handler inside this process. No network address, socket or port is involved, so it works however the host starts the site. */
+async function quoteInProcess(body) {
+  const file = path.join(__dirname, '.next', 'server', 'app', 'api', 'taxi', 'quote', 'route.js');
+  const m = require(file);
+  const POST = m && m.routeModule && m.routeModule.userland && m.routeModule.userland.POST;
+  if (typeof POST !== 'function') throw new Error('pricing handler not found');
+  const r = await POST(new Request('http://127.0.0.1/api/taxi/quote', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }));
+  const j = await r.json();
+  if (j && j.success && j.quote) return j.quote;
+  throw Object.assign(new Error((j && j.message) || 'no quote'), { answered: true });
+}
 async function callQuote(body) {
   const addr = server && server.address();
   const data = Buffer.from(JSON.stringify(body));
@@ -102,8 +113,9 @@ async function callQuote(body) {
   }
   const envPort = parseInt(process.env.PORT, 10);
   if (envPort && !targets.some((t) => t.port === envPort)) targets.push({ host: '127.0.0.1', port: envPort });
-  if (!targets.length) throw new Error('server address unknown');
   const tried = [];
+  try { return await quoteInProcess(body); }
+  catch (e) { if (e.answered) throw e; tried.push('in-process ' + (e.code || e.message)); }
   for (const t of targets) {
     try { return await quoteVia(t, data); }
     catch (e) {
@@ -192,7 +204,7 @@ async function payPage(req, res, ref) {
   if (isPaid(ref)) return send(res, page('Already paid', `<h1 class="ok">Already paid</h1><p>Booking <b>${esc(ref)}</b> has been paid. Thank you.</p><a class="btn alt" href="/">Back to the website</a>`));
   if (!ctx.stripe().ready) return send(res, notice('Online payment is not available', 'Our team will send you a payment link on WhatsApp.'));
   let price;
-  try { price = await priceOf(enq); } catch (e) { console.error('[pay] pricing ' + ref + ': ' + e.message); return send(res, notice('We could not price this booking online', 'Our team will confirm the price and send a payment link on WhatsApp.')); }
+  try { price = await priceOf(enq); } catch (e) { console.error('[pay] pricing ' + ref + ': ' + e.message); const np = notice('We could not price this booking online', 'Our team will confirm the price and send a payment link on WhatsApp.'); np.html = np.html.replace('</body>', '<!-- pricing: ' + String(e.message).replace(/-->|--/g, '-').slice(0, 300) + ' -->\n</body>'); return send(res, np); }
   const info = rows([['Reference', enq.referenceId], ['Pick-up', enq.pickupLocation], ['Drop-off', enq.dropLocation], ['Date', [enq.travelDate, enq.pickupTime].filter(Boolean).join(' at ')], ['Pet', [enq.petType, enq.petName].filter(Boolean).join(', ')], ['Total (VAT included)', money(price.total), 'total']]);
   send(res, page('Pay for your pet taxi', `<h1>Pay for your pet taxi</h1><p>Hello ${esc(enq.customerName)}, here is your booking.</p>${info}
 <form method="POST" action="/pay/${esc(ref)}/checkout"><button class="btn" type="submit">Pay ${esc(money(price.total))} securely by card</button></form>
